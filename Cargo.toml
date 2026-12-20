@@ -25,6 +25,12 @@ serde = { version = "1", features = ["derive"] }
 toml = "1.2"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 tempfile = "3.27"
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive"] }
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
+tokio = { version = "1.55.0", features = ["rt", "macros", "signal", "sync", "time", "process"] }
+zbus = { version = "6.8.0", default-features = false, features = ["tokio", "service", "proxy", "p2p"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
