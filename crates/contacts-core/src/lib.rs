@@ -1,2 +1,31 @@
-//! Contact model, phone keys, folder store and search. Implemented in milestone M2.
+//! `contacts-core`: everything the window, the CLI and the daemon share.
+//!
+//! - [`Contact`] and its mapping to and from vCards ([`Contact::from_vcard`],
+//!   [`Contact::to_vcard`]), lossless thanks to [`Contact::extra`].
+//! - Phone match keys ported from FritzMonitor ([`match_key`], [`join_names`]) and
+//!   the lookup index ([`PhoneIndex`]).
+//! - The folder store ([`Store`]): one `.vcf` file per contact, atomic writes.
+//! - Search ([`Query`], [`fold`]), sorting ([`sort_key`], [`section_letter`]).
+//! - `config.toml` and XDG paths ([`Config`], [`Paths`]), photo normalization
+//!   ([`normalize_photo`]).
 #![forbid(unsafe_code)]
+
+mod config;
+mod fsutil;
+mod index;
+mod model;
+mod phone;
+mod photo;
+mod search;
+mod sort;
+mod store;
+
+pub use config::{Config, ConfigError, DisplayOrder, Paths, SortOrder, STORE_ENV};
+pub use index::{Match, PhoneIndex};
+pub use model::{Address, Contact, Kind, Label, Labeled, Name, PartialDate, Photo};
+pub use phone::{join_names, match_key, strip_tel_prefix, DEFAULT_COUNTRY_CODE};
+pub use photo::{normalize_photo, PhotoError, MAX_PHOTO_SIZE};
+pub use search::{fold, matches, Query};
+pub use sort::{section_letter, sort_key};
+pub use store::{file_stem_for, new_uid, ImportReport, LoadError, OnConflict, Store, StoreError};
+pub use vcard_lite::Version;

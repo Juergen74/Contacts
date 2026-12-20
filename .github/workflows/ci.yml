@@ -41,3 +41,6 @@ jobs:
         env:
           GSK_RENDERER: cairo
         run: dbus-run-session -- xvfb-run -a cargo test --workspace --locked
+
+      - name: Timing tests (release)
+        run: cargo test --release --workspace --locked -- --ignored
