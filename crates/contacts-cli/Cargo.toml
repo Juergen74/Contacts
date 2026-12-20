@@ -1,6 +1,6 @@
 [package]
 name = "contacts-cli"
-description = "Command line tool for the contacts store (filled in M3)"
+description = "Command line tool for the contacts store: import, export, list, look up"
 version.workspace = true
 edition.workspace = true
 repository.workspace = true
@@ -11,6 +11,23 @@ name = "contacts-cli"
 path = "src/main.rs"
 
 [dependencies]
+contacts-core.workspace = true
+anyhow.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+zbus.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+contacts-core.workspace = true
+assert_cmd.workspace = true
+tempfile.workspace = true
+serde_json.workspace = true
+zbus = { workspace = true, features = ["service"] }
+tokio.workspace = true
 
 [lints]
 workspace = true
