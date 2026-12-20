@@ -1,0 +1,25 @@
+/* Contacts window styles. */
+
+.contact-row {
+  padding: 6px 0;
+}
+
+.me-tag {
+  font-size: smaller;
+  font-weight: bold;
+  padding: 0 6px;
+  border-radius: 999px;
+  background-color: alpha(currentColor, 0.1);
+}
+
+.section-header {
+  font-weight: bold;
+}
+
+.card-name {
+  margin-top: 6px;
+}
+
+.quick-action label {
+  font-size: smaller;
+}

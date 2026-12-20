@@ -1,0 +1,233 @@
+using Gtk 4.0;
+using Adw 1;
+translation-domain "contacts";
+
+template $ContactsWindow: Adw.ApplicationWindow {
+  title: _("Contacts");
+  width-request: 360;
+  height-request: 294;
+  default-width: 1100;
+  default-height: 700;
+
+  Adw.Breakpoint {
+    condition ("max-width: 800sp")
+
+    setters {
+      outer_split.collapsed: true;
+    }
+  }
+
+  Adw.Breakpoint {
+    condition ("max-width: 500sp")
+
+    setters {
+      outer_split.collapsed: true;
+      inner_split.collapsed: true;
+    }
+  }
+
+  content: Adw.ToastOverlay toast_overlay {
+    child: Adw.NavigationSplitView outer_split {
+      show-content: true;
+      min-sidebar-width: 180;
+      max-sidebar-width: 240;
+
+      sidebar: Adw.NavigationPage {
+        title: _("Lists");
+        tag: "groups";
+
+        child: Adw.ToolbarView {
+          [top]
+          Adw.HeaderBar {}
+
+          content: ScrolledWindow {
+            hscrollbar-policy: never;
+
+            child: ListBox groups_list {
+              selection-mode: browse;
+
+              styles [
+                "navigation-sidebar",
+              ]
+
+              ListBoxRow all_contacts_row {
+                child: Box {
+                  spacing: 12;
+
+                  Image {
+                    icon-name: "x-office-address-book-symbolic";
+                  }
+
+                  Label {
+                    label: _("All Contacts");
+                    xalign: 0;
+                    hexpand: true;
+                    ellipsize: end;
+                  }
+
+                  Label all_count_label {
+                    label: "0";
+
+                    styles [
+                      "dim-label",
+                    ]
+                  }
+                };
+              }
+            };
+          };
+        };
+      };
+
+      content: Adw.NavigationPage {
+        title: _("Contacts");
+        tag: "contacts";
+
+        child: Adw.NavigationSplitView inner_split {
+          min-sidebar-width: 260;
+          max-sidebar-width: 360;
+          sidebar-width-fraction: 0.35;
+
+          sidebar: Adw.NavigationPage list_page {
+            title: _("All Contacts");
+            tag: "list";
+
+            child: Adw.ToolbarView {
+              [top]
+              Adw.HeaderBar {}
+
+              [top]
+              SearchBar {
+                search-mode-enabled: true;
+
+                child: SearchEntry search_entry {
+                  placeholder-text: _("Search");
+                  hexpand: true;
+                };
+              }
+
+              content: Stack list_stack {
+                StackPage {
+                  name: "list";
+
+                  child: ScrolledWindow {
+                    hscrollbar-policy: never;
+
+                    child: ListView contact_list {
+                      styles [
+                        "navigation-sidebar",
+                      ]
+                    };
+                  };
+                }
+
+                StackPage {
+                  name: "empty";
+
+                  child: Adw.StatusPage {
+                    icon-name: "x-office-address-book-symbolic";
+                    title: _("No Contacts");
+                    description: _("Import your contacts with Ctrl+I");
+
+                    child: Button import_button {
+                      label: _("Import…");
+                      halign: center;
+                      sensitive: false;
+
+                      styles [
+                        "pill",
+                        "suggested-action",
+                      ]
+                    };
+
+                    styles [
+                      "compact",
+                    ]
+                  };
+                }
+
+                StackPage {
+                  name: "no-results";
+
+                  child: Adw.StatusPage {
+                    icon-name: "edit-find-symbolic";
+                    title: _("No Results");
+                    description: _("Try a different search");
+
+                    styles [
+                      "compact",
+                    ]
+                  };
+                }
+
+                StackPage {
+                  name: "error";
+
+                  child: Adw.StatusPage store_error_page {
+                    icon-name: "dialog-error-symbolic";
+                    title: _("Cannot Open Contacts");
+
+                    styles [
+                      "compact",
+                    ]
+                  };
+                }
+              };
+            };
+          };
+
+          content: Adw.NavigationPage card_page {
+            title: _("Contact");
+            tag: "card";
+
+            child: Adw.ToolbarView {
+              [top]
+              Adw.HeaderBar {
+                show-title: false;
+                // The list's own back button leads to the lists; the card's only back to the list.
+                show-back-button: bind inner_split.collapsed;
+              }
+
+              content: Stack card_stack {
+                StackPage {
+                  name: "none";
+
+                  child: Adw.StatusPage {
+                    icon-name: "avatar-default-symbolic";
+                    title: _("No Contact Selected");
+
+                    styles [
+                      "compact",
+                    ]
+                  };
+                }
+
+                StackPage {
+                  name: "card";
+
+                  child: ScrolledWindow card_scroller {
+                    hscrollbar-policy: never;
+
+                    child: Adw.Clamp {
+                      maximum-size: 600;
+                      tightening-threshold: 400;
+
+                      child: Box card_box {
+                        orientation: vertical;
+                        margin-top: 24;
+                        margin-bottom: 24;
+                        margin-start: 12;
+                        margin-end: 12;
+                        spacing: 18;
+                      };
+                    };
+                  };
+                }
+              };
+            };
+          };
+        };
+      };
+    };
+  };
+}
