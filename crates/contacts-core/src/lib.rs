@@ -8,9 +8,11 @@
 //! - Search ([`Query`], [`fold`]), sorting ([`sort_key`], [`section_letter`]).
 //! - `config.toml` and XDG paths ([`Config`], [`Paths`]), photo normalization
 //!   ([`normalize_photo`]).
+//! - The edit model ([`ContactDraft`]) used by the window's edit mode.
 #![forbid(unsafe_code)]
 
 mod config;
+mod draft;
 mod fsutil;
 mod index;
 mod model;
@@ -21,6 +23,9 @@ mod sort;
 mod store;
 
 pub use config::{Config, ConfigError, DisplayOrder, Paths, SortOrder, STORE_ENV};
+pub use draft::{
+    days_in_month, label_choices, next_label, phone_warning, ContactDraft, DraftError, FieldKind,
+};
 pub use index::{Match, PhoneIndex};
 pub use model::{Address, Contact, Kind, Label, Labeled, Name, PartialDate, Photo};
 pub use phone::{join_names, match_key, strip_tel_prefix, DEFAULT_COUNTRY_CODE};

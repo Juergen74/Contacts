@@ -7,6 +7,12 @@
 //! - `CONTACTS_SMOKE_SHOW_CARD=1`: on a narrow window, open the card (like a tap).
 //! - `CONTACTS_SMOKE_SCREENSHOT=file.png`: save the window as PNG before quitting.
 //! - `CONTACTS_SMOKE_SCALE=2`: render the screenshot at this scale.
+//!
+//! Modes (`--smoke-test=MODE`): `view` (default), `edit` (open the first contact in
+//! edit mode), `new` (start a new contact), `edit-save` (edit the first contact, set
+//! its job title to `CONTACTS_SMOKE_JOB_TITLE` or "Smoke Test" and, if set, its first
+//! name to `CONTACTS_SMOKE_GIVEN_NAME`, then save), `delete`
+//! (move the first contact to the trash, without the confirmation dialog).
 
 use crate::window::ContactsWindow;
 use adw::prelude::*;
@@ -22,6 +28,35 @@ const SHOW: Duration = Duration::from_millis(700);
 /// Give up if no frame was drawn by then.
 const TIMEOUT: Duration = Duration::from_secs(30);
 
+/// What the smoke test does after selecting the first contact.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// Only show the card.
+    View,
+    /// Open the card in edit mode.
+    Edit,
+    /// Start a new contact.
+    New,
+    /// Edit, change the job title and save.
+    EditSave,
+    /// Delete the first contact.
+    Delete,
+}
+
+impl Mode {
+    /// Parses a mode name.
+    pub fn parse(text: &str) -> Option<Mode> {
+        match text {
+            "" | "view" => Some(Mode::View),
+            "edit" => Some(Mode::Edit),
+            "new" => Some(Mode::New),
+            "edit-save" => Some(Mode::EditSave),
+            "delete" => Some(Mode::Delete),
+            _ => None,
+        }
+    }
+}
+
 fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.is_empty())
 }
@@ -34,7 +69,7 @@ fn parse_size(text: &str) -> Option<(i32, i32)> {
 
 /// Arms the smoke test for `window`; the app quits when it is done, and `ok` is false
 /// if it failed.
-pub fn run(app: &adw::Application, window: &ContactsWindow, ok: Rc<Cell<bool>>) {
+pub fn run(app: &adw::Application, window: &ContactsWindow, ok: Rc<Cell<bool>>, mode: Mode) {
     if let Some((w, h)) = env("CONTACTS_SMOKE_SIZE").as_deref().and_then(parse_size) {
         window.set_default_size(w, h);
     }
@@ -65,8 +100,38 @@ pub fn run(app: &adw::Application, window: &ContactsWindow, ok: Rc<Cell<bool>>) 
                     window.search_for(&text);
                 }
                 window.select_position(0, env("CONTACTS_SMOKE_SHOW_CARD").is_some());
+                match mode {
+                    Mode::View => {}
+                    Mode::Edit => window.begin_edit(),
+                    Mode::New => window.begin_new(),
+                    Mode::EditSave => {
+                        window.begin_edit();
+                        let title = env("CONTACTS_SMOKE_JOB_TITLE")
+                            .unwrap_or_else(|| "Smoke Test".to_owned());
+                        let given = env("CONTACTS_SMOKE_GIVEN_NAME");
+                        window.update_draft(|draft| {
+                            draft.job_title = title;
+                            if let Some(given) = given {
+                                draft.name.given = given;
+                            }
+                        });
+                        if !window.finish_edit() {
+                            eprintln!("smoke test: saving failed");
+                            ok.set(false);
+                        }
+                    }
+                    Mode::Delete => {
+                        let deleted = window
+                            .selected_uid()
+                            .is_some_and(|uid| window.delete_contact(&uid));
+                        if !deleted {
+                            eprintln!("smoke test: deleting failed");
+                            ok.set(false);
+                        }
+                    }
+                }
                 glib::timeout_add_local_once(SHOW, move || {
-                    wait_for_frames(&app, &window, ok, hold);
+                    wait_for_frames(&app, &window, ok, hold, mode);
                 });
             }
         ),
@@ -79,6 +144,7 @@ fn wait_for_frames(
     window: &ContactsWindow,
     ok: Rc<Cell<bool>>,
     hold: gtk::gio::ApplicationHoldGuard,
+    mode: Mode,
 ) {
     let app = app.clone();
     let frames = Cell::new(0);
@@ -89,21 +155,27 @@ fn wait_for_frames(
             window.queue_draw();
             return glib::ControlFlow::Continue;
         }
-        finish(&app, window, &ok);
+        finish(&app, window, &ok, mode);
         let _keep_alive = &hold;
         glib::ControlFlow::Break
     });
 }
 
-fn finish(app: &adw::Application, window: &ContactsWindow, ok: &Cell<bool>) {
+fn finish(app: &adw::Application, window: &ContactsWindow, ok: &Cell<bool>, mode: Mode) {
     let count = window.contact_count();
     let card = window.card_shown();
+    let editing = window.is_editing();
     eprintln!(
-        "smoke test: {count} contacts, card shown: {card}, size {}x{}",
+        "smoke test: {count} contacts, card shown: {card}, editing: {editing}, size {}x{}",
         window.width(),
         window.height()
     );
-    if count > 0 && !card {
+    let expect_editing = matches!(mode, Mode::Edit | Mode::New);
+    if editing != expect_editing && (count > 0 || mode == Mode::New) {
+        eprintln!("smoke test: edit mode is {editing}, expected {expect_editing}");
+        ok.set(false);
+    }
+    if count > 0 && !card && !editing {
         eprintln!("smoke test: no card shown for the first contact");
         ok.set(false);
     }
@@ -143,7 +215,17 @@ fn screenshot(window: &ContactsWindow, path: &str, scale: f32) -> anyhow::Result
 
 #[cfg(test)]
 mod tests {
-    use super::parse_size;
+    use super::{parse_size, Mode};
+
+    #[test]
+    fn modes() {
+        assert_eq!(Mode::parse(""), Some(Mode::View));
+        assert_eq!(Mode::parse("edit"), Some(Mode::Edit));
+        assert_eq!(Mode::parse("new"), Some(Mode::New));
+        assert_eq!(Mode::parse("edit-save"), Some(Mode::EditSave));
+        assert_eq!(Mode::parse("delete"), Some(Mode::Delete));
+        assert_eq!(Mode::parse("bogus"), None);
+    }
 
     #[test]
     fn sizes() {

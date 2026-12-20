@@ -94,7 +94,14 @@ template $ContactsWindow: Adw.ApplicationWindow {
 
             child: Adw.ToolbarView {
               [top]
-              Adw.HeaderBar {}
+              Adw.HeaderBar {
+                [end]
+                Button new_button {
+                  icon-name: "list-add-symbolic";
+                  tooltip-text: _("New Contact (Ctrl+N)");
+                  action-name: "win.new";
+                }
+              }
 
               [top]
               SearchBar {
@@ -186,6 +193,40 @@ template $ContactsWindow: Adw.ApplicationWindow {
                 show-title: false;
                 // The list's own back button leads to the lists; the card's only back to the list.
                 show-back-button: bind inner_split.collapsed;
+
+                [start]
+                Button cancel_button {
+                  label: _("Cancel");
+                  tooltip-text: _("Discard changes (Escape)");
+                  action-name: "win.cancel";
+                  visible: false;
+                }
+
+                [end]
+                Button done_button {
+                  label: _("Done");
+                  tooltip-text: _("Save changes (Ctrl+L)");
+                  action-name: "win.done";
+                  visible: false;
+
+                  styles [
+                    "suggested-action",
+                  ]
+                }
+
+                [end]
+                MenuButton card_menu_button {
+                  icon-name: "view-more-symbolic";
+                  tooltip-text: _("Contact Menu");
+                  menu-model: card_menu;
+                }
+
+                [end]
+                Button edit_button {
+                  label: _("Edit");
+                  tooltip-text: _("Edit this contact (Ctrl+L)");
+                  action-name: "win.edit";
+                }
               }
 
               content: Stack card_stack {
@@ -230,4 +271,13 @@ template $ContactsWindow: Adw.ApplicationWindow {
       };
     };
   };
+}
+
+menu card_menu {
+  section {
+    item {
+      label: _("Delete Contact…");
+      action: "win.delete";
+    }
+  }
 }

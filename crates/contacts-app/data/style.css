@@ -23,3 +23,17 @@
 .quick-action label {
   font-size: smaller;
 }
+
+/* Edit mode */
+.avatar-button {
+  padding: 0;
+}
+
+.label-dropdown {
+  min-width: 90px;
+}
+
+.note-view {
+  min-height: 100px;
+  background: none;
+}

@@ -3,10 +3,11 @@
 use crate::card;
 use crate::card_view;
 use crate::contact_object::ContactObject;
+use crate::edit_view::Editor;
 use crate::state::WindowState;
 use adw::prelude::*;
 use adw::subclass::prelude::*;
-use contacts_core::{Config, Contact, Paths, Query, Store};
+use contacts_core::{Config, Contact, ContactDraft, Paths, Query, Store};
 use gettextrs::gettext;
 use gtk::{gio, glib};
 use std::cell::{Cell, RefCell};
@@ -51,6 +52,18 @@ mod imp {
         pub card_scroller: TemplateChild<gtk::ScrolledWindow>,
         #[template_child]
         pub card_box: TemplateChild<gtk::Box>,
+        #[template_child]
+        pub list_page: TemplateChild<adw::NavigationPage>,
+        #[template_child]
+        pub new_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub edit_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub done_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub cancel_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub card_menu_button: TemplateChild<gtk::MenuButton>,
 
         pub contacts: RefCell<Option<gio::ListStore>>,
         pub sorter: RefCell<Option<gtk::Sorter>>,
@@ -71,6 +84,10 @@ mod imp {
         pub shown_uid: RefCell<Option<String>>,
         /// Whether to remember the window size (off for the smoke test).
         pub save_state: Cell<bool>,
+        /// The edit form while the card is in edit mode.
+        pub editor: RefCell<Option<Editor>>,
+        /// Set once the user agreed to close the window despite unsaved changes.
+        pub close_confirmed: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -84,6 +101,33 @@ mod imp {
             klass.install_action("win.search", None, |window, _, _| {
                 window.focus_search();
             });
+            klass.install_action("win.new", None, |window, _, _| {
+                window.begin_new();
+            });
+            klass.install_action("win.edit", None, |window, _, _| {
+                if window.visible_dialog().is_some() {
+                    return;
+                }
+                if window.is_editing() {
+                    window.finish_edit();
+                } else {
+                    window.begin_edit();
+                }
+            });
+            klass.install_action("win.done", None, |window, _, _| {
+                if window.visible_dialog().is_none() {
+                    window.finish_edit();
+                }
+            });
+            klass.install_action("win.cancel", None, |window, _, _| {
+                // Escape inside a dialog belongs to the dialog.
+                if window.visible_dialog().is_none() {
+                    window.cancel_edit();
+                }
+            });
+            klass.install_action("win.delete", None, |window, _, _| {
+                window.confirm_delete();
+            });
         }
 
         fn instance_init(obj: &glib::subclass::InitializingObject<Self>) {
@@ -95,6 +139,8 @@ mod imp {
         fn constructed(&self) {
             self.parent_constructed();
             self.obj().setup_list();
+            self.obj().setup_delete_key();
+            self.obj().update_actions();
         }
     }
 
@@ -102,7 +148,12 @@ mod imp {
 
     impl WindowImpl for ContactsWindow {
         fn close_request(&self) -> glib::Propagation {
-            self.obj().save_window_state();
+            let window = self.obj();
+            if !self.close_confirmed.get() && window.has_unsaved_changes() {
+                window.confirm_close();
+                return glib::Propagation::Stop;
+            }
+            window.save_window_state();
             self.parent_close_request()
         }
     }
@@ -416,6 +467,7 @@ impl ContactsWindow {
     fn on_selection_changed(&self, selection: &gtk::SingleSelection) {
         let imp = self.imp();
         self.show_selected_card(false);
+        self.update_actions();
         if selection.selected_item().is_some()
             && !imp.suppress_nav.get()
             && imp.inner_split.is_collapsed()
@@ -428,6 +480,10 @@ impl ContactsWindow {
     /// same contact is already shown.
     fn show_selected_card(&self, force: bool) {
         let imp = self.imp();
+        if self.is_editing() {
+            // The edit form stays until Done or Cancel.
+            return;
+        }
         let item = self
             .selection()
             .and_then(|s| s.selected_item())
@@ -553,6 +609,350 @@ impl ContactsWindow {
     pub fn search_for(&self, text: &str) {
         self.imp().search_entry.set_text(text);
         self.set_search(text);
+    }
+
+    // ----- Editing (M6) -----
+
+    /// Whether the card is in edit mode.
+    pub fn is_editing(&self) -> bool {
+        self.imp().editor.borrow().is_some()
+    }
+
+    fn has_unsaved_changes(&self) -> bool {
+        let order = self.imp().config.borrow().display_order;
+        self.imp()
+            .editor
+            .borrow()
+            .as_ref()
+            .is_some_and(|e| e.draft().has_changes(order))
+    }
+
+    /// Enables the actions that fit the current state.
+    fn update_actions(&self) {
+        let imp = self.imp();
+        let editing = self.is_editing();
+        let store_open = imp.store.borrow().is_some();
+        let selected = self.selected_uid().is_some();
+        self.action_set_enabled("win.new", store_open && !editing);
+        self.action_set_enabled("win.edit", store_open && (editing || selected));
+        self.action_set_enabled("win.delete", store_open && selected && !editing);
+        self.action_set_enabled("win.cancel", editing);
+        self.action_set_enabled("win.done", editing && self.draft_is_valid());
+        imp.edit_button.set_visible(!editing);
+        imp.card_menu_button.set_visible(!editing);
+        imp.done_button.set_visible(editing);
+        imp.cancel_button.set_visible(editing);
+    }
+
+    fn draft_is_valid(&self) -> bool {
+        self.imp()
+            .editor
+            .borrow()
+            .as_ref()
+            .is_some_and(|e| e.draft().validate().is_ok())
+    }
+
+    /// The Delete key deletes the selected contact, but only while the list or the
+    /// card has the focus (never while typing in the search entry).
+    fn setup_delete_key(&self) {
+        let imp = self.imp();
+        for widget in [
+            imp.contact_list.upcast_ref::<gtk::Widget>(),
+            imp.card_scroller.upcast_ref::<gtk::Widget>(),
+        ] {
+            let controller = gtk::ShortcutController::new();
+            controller.add_shortcut(gtk::Shortcut::new(
+                gtk::ShortcutTrigger::parse_string("Delete|KP_Delete"),
+                Some(gtk::NamedAction::new("win.delete")),
+            ));
+            widget.add_controller(controller);
+        }
+    }
+
+    /// Opens the selected contact in edit mode.
+    pub fn begin_edit(&self) {
+        if self.is_editing() {
+            return;
+        }
+        let item = self
+            .selection()
+            .and_then(|s| s.selected_item())
+            .and_downcast::<ContactObject>();
+        let Some(item) = item else {
+            return;
+        };
+        let draft = item.with_contact(ContactDraft::edit);
+        self.enter_edit(draft);
+    }
+
+    /// Starts a new, empty contact in edit mode.
+    pub fn begin_new(&self) {
+        if self.is_editing() || self.imp().store.borrow().is_none() {
+            return;
+        }
+        self.enter_edit(ContactDraft::new_contact(contacts_core::new_uid()));
+    }
+
+    fn enter_edit(&self, draft: ContactDraft) {
+        let imp = self.imp();
+        let title = if draft.is_new() {
+            gettext("New Contact")
+        } else {
+            draft.original().display_name(&imp.config.borrow())
+        };
+        let (country, order) = {
+            let config = imp.config.borrow();
+            (config.default_country_code.clone(), config.display_order)
+        };
+        let editor = Editor::new(
+            &imp.card_box,
+            draft,
+            &country,
+            order,
+            glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move || window.update_actions()
+            ),
+        );
+        imp.editor.replace(Some(editor));
+        imp.card_page.set_title(&title);
+        imp.card_stack.set_visible_child_name("card");
+        imp.card_scroller.vadjustment().set_value(0.0);
+        // While editing, the list and the lists sidebar wait.
+        imp.list_page.set_sensitive(false);
+        imp.groups_list.set_sensitive(false);
+        imp.card_page.set_can_pop(false);
+        if imp.inner_split.is_collapsed() {
+            imp.inner_split.set_show_content(true);
+        }
+        if imp.outer_split.is_collapsed() {
+            imp.outer_split.set_show_content(true);
+        }
+        self.update_actions();
+        if let Some(editor) = imp.editor.borrow().as_ref() {
+            editor.focus_first();
+        }
+    }
+
+    /// Leaves edit mode without saving and shows the selected card again.
+    fn leave_edit(&self) {
+        let imp = self.imp();
+        imp.editor.replace(None);
+        imp.list_page.set_sensitive(true);
+        imp.groups_list.set_sensitive(true);
+        imp.card_page.set_can_pop(true);
+        imp.shown_uid.replace(None);
+        self.show_selected_card(true);
+        if imp.inner_split.is_collapsed() && self.selected_uid().is_none() {
+            imp.inner_split.set_show_content(false);
+        }
+        self.update_actions();
+    }
+
+    /// Saves the edit form ("Done"). Returns whether edit mode ended.
+    pub fn finish_edit(&self) -> bool {
+        let imp = self.imp();
+        let Some(draft) = imp.editor.borrow().as_ref().map(Editor::draft) else {
+            return false;
+        };
+        if let Err(err) = draft.validate() {
+            tracing::info!("not saved: {err}");
+            self.toast(&gettext(
+                "A contact needs a name, a company, a phone number or an email address",
+            ));
+            return false;
+        }
+        let order = imp.config.borrow().display_order;
+        if !draft.has_changes(order) {
+            self.leave_edit();
+            return true;
+        }
+        let contact = draft.to_contact(order);
+        let saved = match imp.store.borrow_mut().as_mut() {
+            Some(store) => store.save(&contact),
+            None => return false,
+        };
+        if let Err(err) = saved {
+            tracing::error!("cannot save {}: {err}", contact.uid);
+            self.toast(&gettext("The contact could not be saved"));
+            return false;
+        }
+        tracing::info!("saved contact {}", contact.uid);
+        imp.editor.replace(None);
+        self.reload();
+        self.show_contact(&contact.uid);
+        self.leave_edit();
+        true
+    }
+
+    /// Cancels edit mode, asking first if there are unsaved changes.
+    pub fn cancel_edit(&self) {
+        if !self.is_editing() {
+            return;
+        }
+        if !self.has_unsaved_changes() {
+            self.leave_edit();
+            return;
+        }
+        let dialog = adw::AlertDialog::new(
+            Some(&gettext("Discard Changes?")),
+            Some(&gettext("Your changes to this contact will be lost.")),
+        );
+        dialog.add_responses(&[
+            ("keep", &gettext("Keep Editing")),
+            ("discard", &gettext("Discard")),
+        ]);
+        dialog.set_response_appearance("discard", adw::ResponseAppearance::Destructive);
+        dialog.set_default_response(Some("keep"));
+        dialog.set_close_response("keep");
+        dialog.connect_response(
+            None,
+            glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |_, response| {
+                    if response == "discard" {
+                        window.leave_edit();
+                    }
+                }
+            ),
+        );
+        dialog.present(Some(self));
+    }
+
+    /// Asks what to do with unsaved changes when the window is closed.
+    fn confirm_close(&self) {
+        let dialog = adw::AlertDialog::new(
+            Some(&gettext("Save Changes?")),
+            Some(&gettext("The contact you are editing has unsaved changes.")),
+        );
+        dialog.add_responses(&[
+            ("cancel", &gettext("Cancel")),
+            ("discard", &gettext("Discard")),
+            ("save", &gettext("Save")),
+        ]);
+        dialog.set_response_appearance("discard", adw::ResponseAppearance::Destructive);
+        dialog.set_response_appearance("save", adw::ResponseAppearance::Suggested);
+        dialog.set_default_response(Some("save"));
+        dialog.set_close_response("cancel");
+        dialog.connect_response(
+            None,
+            glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |_, response| {
+                    let close = match response {
+                        "discard" => true,
+                        "save" => window.finish_edit(),
+                        _ => false,
+                    };
+                    if close {
+                        window.imp().close_confirmed.set(true);
+                        window.close();
+                    }
+                }
+            ),
+        );
+        dialog.present(Some(self));
+    }
+
+    /// Asks before deleting the selected contact.
+    pub fn confirm_delete(&self) {
+        if self.is_editing() {
+            return;
+        }
+        let item = self
+            .selection()
+            .and_then(|s| s.selected_item())
+            .and_downcast::<ContactObject>();
+        let Some(item) = item else {
+            return;
+        };
+        let name = item.display_name();
+        let uid = item.uid();
+        // Translators: {} is the contact's name.
+        let heading = gettext("Delete {}?").replace("{}", &name);
+        let dialog = adw::AlertDialog::new(
+            Some(&heading),
+            Some(&gettext(
+                "The contact is moved to the trash, where you can restore it.",
+            )),
+        );
+        dialog.add_responses(&[
+            ("cancel", &gettext("Cancel")),
+            ("delete", &gettext("Delete")),
+        ]);
+        dialog.set_response_appearance("delete", adw::ResponseAppearance::Destructive);
+        dialog.set_default_response(Some("cancel"));
+        dialog.set_close_response("cancel");
+        dialog.connect_response(
+            None,
+            glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |_, response| {
+                    if response == "delete" {
+                        window.delete_contact(&uid);
+                    }
+                }
+            ),
+        );
+        dialog.present(Some(self));
+    }
+
+    /// Moves a contact's file to the trash (a hand-made file with several cards is
+    /// rewritten without it instead), then selects the neighbour.
+    pub fn delete_contact(&self, uid: &str) -> bool {
+        let imp = self.imp();
+        let position = self.selection().map(|s| s.selected());
+        let result = {
+            let mut store = imp.store.borrow_mut();
+            let Some(store) = store.as_mut() else {
+                return false;
+            };
+            if store.shares_file(uid) {
+                store.delete(uid).map_err(|e| e.to_string())
+            } else {
+                match store.path_of(uid) {
+                    Some(path) => gio::File::for_path(path)
+                        .trash(gio::Cancellable::NONE)
+                        .map_err(|e| e.to_string()),
+                    None => Err(format!("no file for contact {uid}")),
+                }
+            }
+        };
+        if let Err(err) = result {
+            tracing::error!("cannot delete {uid}: {err}");
+            self.toast(&gettext("The contact could not be moved to the trash"));
+            return false;
+        }
+        tracing::info!("deleted contact {uid}");
+        self.select_none();
+        self.reload();
+        if let Some(position) = position.filter(|p| *p != gtk::INVALID_LIST_POSITION) {
+            let count = self.selection().map_or(0, |s| s.n_items());
+            if count > 0 && !imp.inner_split.is_collapsed() {
+                self.select_position(position.min(count - 1), false);
+            }
+        }
+        if imp.inner_split.is_collapsed() {
+            imp.inner_split.set_show_content(false);
+        }
+        self.show_selected_card(true);
+        self.update_actions();
+        true
+    }
+
+    /// Changes the draft in edit mode (for the smoke test).
+    pub fn update_draft(&self, f: impl FnOnce(&mut ContactDraft)) {
+        if let Some(editor) = self.imp().editor.borrow().as_ref() {
+            editor.update(f);
+        }
+    }
+
+    fn toast(&self, text: &str) {
+        self.imp().toast_overlay.add_toast(adw::Toast::new(text));
     }
 
     fn save_window_state(&self) {

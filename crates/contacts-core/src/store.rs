@@ -214,6 +214,12 @@ impl Store {
         self.entries.get(uid).map(|e| e.path.as_path())
     }
 
+    /// Whether a contact shares its file with other cards (a hand-made multi-card
+    /// file), so deleting the file would delete them too.
+    pub fn shares_file(&self, uid: &str) -> bool {
+        self.entries.get(uid).is_some_and(|e| e.shared)
+    }
+
     /// Loads every contact: all `*.vcf` files in the folder (not hidden files, not
     /// subfolders), sorted by file name, cards in file order. A file that cannot be
     /// read is reported and skipped; so is a card whose UID an earlier file already has.

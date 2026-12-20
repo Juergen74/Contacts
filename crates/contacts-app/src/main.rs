@@ -4,6 +4,7 @@
 mod card;
 mod card_view;
 mod contact_object;
+mod edit_view;
 mod smoke;
 mod state;
 mod window;
@@ -31,7 +32,27 @@ fn main() -> glib::ExitCode {
     init_gettext();
     gio::resources_register_include!("contacts.gresource").expect("bundled resources are valid");
 
-    let smoke_test = std::env::args().any(|a| a == "--smoke-test");
+    // `--smoke-test=MODE` (GOption has no optional values): remember the mode and
+    // hand GApplication a plain `--smoke-test`.
+    let mut smoke_mode = None;
+    let args: Vec<String> = std::env::args()
+        .map(|arg| match arg.strip_prefix("--smoke-test=") {
+            Some(mode) => {
+                smoke_mode = Some(mode.to_owned());
+                "--smoke-test".to_owned()
+            }
+            None => arg,
+        })
+        .collect();
+    let smoke_test = args.iter().any(|a| a == "--smoke-test");
+    let smoke_mode = match smoke_mode.as_deref().map(smoke::Mode::parse) {
+        None => smoke::Mode::View,
+        Some(Some(mode)) => mode,
+        Some(None) => {
+            eprintln!("unknown --smoke-test mode; use view, edit, new, edit-save or delete");
+            return glib::ExitCode::from(2);
+        }
+    };
     let mut flags = gio::ApplicationFlags::HANDLES_COMMAND_LINE;
     if smoke_test {
         // Never hand the smoke test over to a running instance (or need a session bus).
@@ -62,11 +83,14 @@ fn main() -> glib::ExitCode {
         glib::Char::from(0),
         glib::OptionFlags::HIDDEN,
         glib::OptionArg::None,
-        "Open the window, render one frame and quit (for CI)",
+        "Open the window, render one frame and quit (for CI); --smoke-test=edit|new|edit-save|delete",
         None,
     );
     app.connect_startup(|app| {
         app.set_accels_for_action("win.search", &["<Control>f"]);
+        app.set_accels_for_action("win.new", &["<Control>n"]);
+        app.set_accels_for_action("win.edit", &["<Control>l"]);
+        app.set_accels_for_action("win.cancel", &["Escape"]);
         app.set_accels_for_action("window.close", &["<Control>w"]);
         app.set_accels_for_action("app.quit", &["<Control>q"]);
         let quit = gio::ActionEntry::builder("quit")
@@ -79,9 +103,9 @@ fn main() -> glib::ExitCode {
     app.connect_command_line(glib::clone!(
         #[strong]
         smoke_ok,
-        move |app, cmdline| handle_command_line(app, cmdline, &smoke_ok)
+        move |app, cmdline| handle_command_line(app, cmdline, &smoke_ok, smoke_mode)
     ));
-    let code = app.run();
+    let code = app.run_with_args(&args);
     if smoke_test && !smoke_ok.get() {
         return glib::ExitCode::FAILURE;
     }
@@ -92,6 +116,7 @@ fn handle_command_line(
     app: &adw::Application,
     cmdline: &gio::ApplicationCommandLine,
     smoke_ok: &Rc<Cell<bool>>,
+    smoke_mode: smoke::Mode,
 ) -> glib::ExitCode {
     let options = cmdline.options_dict();
     let store = options
@@ -115,7 +140,7 @@ fn handle_command_line(
         None => ContactsWindow::new(app, Paths::resolve(store.as_deref()), !smoke_test),
     };
     if smoke_test {
-        smoke::run(app, &window, smoke_ok.clone());
+        smoke::run(app, &window, smoke_ok.clone(), smoke_mode);
     }
     window.present();
     if let Some(uid) = show_contact {
