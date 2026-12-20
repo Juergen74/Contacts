@@ -1,0 +1,14 @@
+[package]
+name = "vcard-lite"
+description = "Small, lenient vCard 2.1/3.0/4.0 reader and 3.0/4.0 writer"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+base64.workspace = true
+
+[lints]
+workspace = true

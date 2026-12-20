@@ -1,0 +1,27 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/vcard-lite",
+    "crates/contacts-core",
+    "crates/contacts-cli",
+    "crates/contactsd",
+    "crates/contacts-app",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+repository = "https://github.com/Juergen74/Contacts"
+publish = false
+
+[workspace.dependencies]
+vcard-lite = { path = "crates/vcard-lite" }
+contacts-core = { path = "crates/contacts-core" }
+thiserror = "2"
+base64 = "0.23"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"

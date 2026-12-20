@@ -1,0 +1,16 @@
+[package]
+name = "contacts-app"
+description = "GTK4/libadwaita contacts window (filled in M5-M7)"
+version.workspace = true
+edition.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "contacts"
+path = "src/main.rs"
+
+[dependencies]
+
+[lints]
+workspace = true
