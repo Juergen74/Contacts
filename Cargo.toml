@@ -19,6 +19,12 @@ vcard-lite = { path = "crates/vcard-lite" }
 contacts-core = { path = "crates/contacts-core" }
 thiserror = "2"
 base64 = "0.23"
+uuid = { version = "1.29", features = ["v4", "v7"] }
+unicode-normalization = "0.1.26"
+serde = { version = "1", features = ["derive"] }
+toml = "1.2"
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+tempfile = "3.27"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
