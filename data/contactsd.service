@@ -1,0 +1,16 @@
+# systemd user unit for the caller-name lookup service.
+# Installed to /usr/lib/systemd/user/ (M8). Started by D-Bus activation on the
+# first call, or at login with: systemctl --user enable contactsd.service
+[Unit]
+Description=Contacts caller-name lookup service
+Documentation=https://github.com/Juergen74/Contacts/blob/main/docs/DBUS_API.md
+
+[Service]
+Type=dbus
+BusName=io.github.juergen74.Contacts
+ExecStart=/usr/bin/contactsd
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

@@ -1,6 +1,6 @@
 [package]
 name = "contactsd"
-description = "D-Bus caller-name lookup service (filled in M4)"
+description = "D-Bus caller-name lookup service"
 version.workspace = true
 edition.workspace = true
 repository.workspace = true
@@ -11,6 +11,18 @@ name = "contactsd"
 path = "src/main.rs"
 
 [dependencies]
+anyhow.workspace = true
+clap.workspace = true
+contacts-core.workspace = true
+futures-util = { version = "0.3.34", default-features = false }
+notify-debouncer-full = "0.8.0"
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+zbus.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

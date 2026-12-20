@@ -1,0 +1,504 @@
+//! `contactsd`: the D-Bus caller-name lookup service.
+//!
+//! The service is a library so that tests can run it over any zbus connection
+//! (peer to peer or a real bus). The binary in `main.rs` only parses arguments,
+//! connects to the bus, claims the name and handles Unix signals.
+//!
+//! - [`serve`] loads the store, builds the [`PhoneIndex`] and exports the
+//!   [`Lookup`] object at [`OBJECT_PATH`].
+//! - [`Daemon::reload`] reloads the store and emits `ContactsChanged` when
+//!   something changed; [`Daemon::watch`] calls it on file changes.
+//! - [`claim_name`] requests [`BUS_NAME`].
+#![forbid(unsafe_code)]
+
+use std::collections::HashMap;
+use std::fs;
+use std::io::Write;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use anyhow::Context as _;
+use contacts_core::{
+    file_stem_for, sort_key, Config, Contact, LoadError, PhoneIndex, Query, Store,
+};
+use notify_debouncer_full::notify::RecursiveMode;
+use notify_debouncer_full::{new_debouncer, DebounceEventResult};
+use tracing::{debug, info, warn};
+use zbus::fdo::{RequestNameFlags, RequestNameReply};
+use zbus::object_server::{InterfaceRef, SignalEmitter};
+use zbus::{interface, Connection, Variant};
+
+/// Well-known bus name of the service.
+pub const BUS_NAME: &str = "io.github.juergen74.Contacts";
+/// Object path of the lookup object.
+pub const OBJECT_PATH: &str = "/io/github/juergen74/Contacts";
+/// D-Bus interface name.
+pub const INTERFACE: &str = "io.github.juergen74.Contacts1";
+/// Value of the `Version` property.
+pub const API_VERSION: u32 = 1;
+/// Results of `Search` when the caller passes a limit of 0.
+pub const DEFAULT_SEARCH_LIMIT: usize = 50;
+/// Debounce time for store changes.
+pub const DEBOUNCE: Duration = Duration::from_millis(250);
+/// Environment variable naming the window binary that `ShowContact` starts.
+pub const APP_BIN_ENV: &str = "CONTACTS_APP_BIN";
+
+/// Errors returned to D-Bus callers.
+#[derive(Debug, zbus::DBusError)]
+#[zbus(prefix = "io.github.juergen74.Contacts1.Error")]
+pub enum Error {
+    /// A zbus error.
+    #[zbus(error)]
+    ZBus(zbus::Error),
+    /// No contact has the given UID.
+    NotFound(String),
+    /// The request could not be carried out.
+    Failed(String),
+}
+
+/// Where the service finds its files.
+#[derive(Debug, Clone)]
+pub struct Settings {
+    /// The contacts store folder.
+    pub store_dir: PathBuf,
+    /// `config.toml`; `None` uses the defaults.
+    pub config_file: Option<PathBuf>,
+    /// Folder for photos handed out by `LookupNumberDetailed`.
+    pub photo_cache: PathBuf,
+    /// Binary started by `ShowContact`; `None` means `$CONTACTS_APP_BIN`, else `contacts`.
+    pub app_bin: Option<PathBuf>,
+}
+
+/// Everything loaded from disk, immutable once built.
+#[derive(Debug, Default)]
+struct Snapshot {
+    config: Config,
+    contacts: Vec<Contact>,
+    by_uid: HashMap<String, usize>,
+    index: PhoneIndex,
+    all_numbers: HashMap<String, Vec<String>>,
+}
+
+impl Snapshot {
+    fn build(config: Config, contacts: Vec<Contact>) -> Snapshot {
+        let index = PhoneIndex::build(&contacts, &config.default_country_code);
+        let all_numbers = index.names_by_key();
+        let by_uid = contacts
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (c.uid.clone(), i))
+            .collect();
+        Snapshot {
+            config,
+            contacts,
+            by_uid,
+            index,
+            all_numbers,
+        }
+    }
+
+    /// Whether a client could see a difference between the two snapshots.
+    fn same_as(&self, other: &Snapshot) -> bool {
+        self.contacts == other.contacts && self.index == other.index && self.config == other.config
+    }
+
+    fn contact(&self, uid: &str) -> Option<&Contact> {
+        self.by_uid.get(uid).map(|&i| &self.contacts[i])
+    }
+}
+
+/// The exported object implementing `io.github.juergen74.Contacts1`.
+pub struct Lookup {
+    snapshot: Snapshot,
+    generation: u64,
+    settings: Settings,
+}
+
+fn variant<'a>(value: impl Into<Variant<'a>>) -> Variant<'a> {
+    value.into()
+}
+
+#[interface(name = "io.github.juergen74.Contacts1")]
+impl Lookup {
+    /// Every known number (match key) with the names of its owners, in contact order.
+    async fn get_all_numbers(&self) -> HashMap<String, Vec<String>> {
+        self.snapshot.all_numbers.clone()
+    }
+
+    /// The names for a number as shown by the phone; empty if unknown.
+    async fn lookup_number(&self, number: &str) -> Vec<String> {
+        self.snapshot.index.names(number)
+    }
+
+    /// One dictionary per match: uid, name, organization, label, photo_path.
+    async fn lookup_number_detailed(&self, number: &str) -> Vec<HashMap<String, Variant<'static>>> {
+        self.snapshot
+            .index
+            .lookup(number)
+            .iter()
+            .map(|m| {
+                let photo_path = self
+                    .snapshot
+                    .contact(&m.uid)
+                    .and_then(|c| self.photo_path(c))
+                    .unwrap_or_default();
+                HashMap::from([
+                    ("uid".to_owned(), variant(m.uid.clone())),
+                    ("name".to_owned(), variant(m.name.clone())),
+                    ("organization".to_owned(), variant(m.organization.clone())),
+                    ("label".to_owned(), variant(m.label.api_name())),
+                    ("photo_path".to_owned(), variant(photo_path)),
+                ])
+            })
+            .collect()
+    }
+
+    /// Contacts matching a search query, sorted like the app; limit 0 means 50.
+    async fn search(&self, query: &str, limit: u32) -> Vec<HashMap<String, Variant<'static>>> {
+        let snapshot = &self.snapshot;
+        let config = &snapshot.config;
+        let query = Query::new(query, &config.default_country_code);
+        let mut found: Vec<(String, &Contact)> = snapshot
+            .contacts
+            .iter()
+            .filter(|c| query.matches(c))
+            .map(|c| (sort_key(c, config), c))
+            .collect();
+        found.sort_by(|a, b| a.0.cmp(&b.0));
+        let limit = match limit {
+            0 => DEFAULT_SEARCH_LIMIT,
+            n => usize::try_from(n).unwrap_or(usize::MAX),
+        };
+        found
+            .into_iter()
+            .take(limit)
+            .map(|(_, c)| {
+                let phones: Vec<String> = c.phones.iter().map(|p| p.value.clone()).collect();
+                let emails: Vec<String> = c.emails.iter().map(|e| e.value.clone()).collect();
+                HashMap::from([
+                    ("uid".to_owned(), variant(c.uid.clone())),
+                    ("name".to_owned(), variant(c.display_name(config))),
+                    ("organization".to_owned(), variant(c.organization.clone())),
+                    ("phones".to_owned(), variant(phones)),
+                    ("emails".to_owned(), variant(emails)),
+                ])
+            })
+            .collect()
+    }
+
+    /// Opens the contact in the Contacts window.
+    async fn show_contact(&self, uid: &str) -> Result<(), Error> {
+        if self.snapshot.contact(uid).is_none() {
+            return Err(Error::NotFound(format!("no contact with UID {uid}")));
+        }
+        let bin = self
+            .settings
+            .app_bin
+            .clone()
+            .or_else(|| std::env::var_os(APP_BIN_ENV).map(PathBuf::from))
+            .unwrap_or_else(|| PathBuf::from("contacts"));
+        tokio::process::Command::new(&bin)
+            .arg("--store")
+            .arg(&self.settings.store_dir)
+            .arg("--show-contact")
+            .arg(uid)
+            .stdin(std::process::Stdio::null())
+            .spawn()
+            .map(drop)
+            .map_err(|e| Error::Failed(format!("cannot start {}: {e}", bin.display())))
+    }
+
+    /// Emitted after a reload that changed something, with the new generation.
+    #[zbus(signal)]
+    async fn contacts_changed(emitter: &SignalEmitter<'_>, generation: u64) -> zbus::Result<()>;
+
+    /// API version, always 1.
+    #[zbus(property(emits_changed_signal = "const"))]
+    async fn version(&self) -> u32 {
+        API_VERSION
+    }
+
+    /// Starts at 1 and grows by one with every reload that changed something.
+    #[zbus(property)]
+    async fn generation(&self) -> u64 {
+        self.generation
+    }
+}
+
+impl Lookup {
+    /// Writes the contact's photo to the cache (if not there yet) and returns its path.
+    fn photo_path(&self, contact: &Contact) -> Option<String> {
+        let photo = contact.photo.as_ref()?;
+        let ext = match photo.mime.as_str() {
+            "image/png" => "png",
+            "image/gif" => "gif",
+            _ => "jpg",
+        };
+        let path = self
+            .settings
+            .photo_cache
+            .join(format!("{}.{ext}", file_stem_for(&contact.uid)));
+        match write_photo(&self.settings.photo_cache, &path, &photo.bytes) {
+            Ok(()) => Some(path.to_string_lossy().into_owned()),
+            Err(e) => {
+                warn!("cannot write photo {}: {e:#}", path.display());
+                None
+            }
+        }
+    }
+}
+
+/// Writes `bytes` to `path` (mode 600, dir 700) unless it already holds them.
+fn write_photo(dir: &Path, path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+    if fs::read(path).is_ok_and(|old| old == bytes) {
+        return Ok(());
+    }
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(dir)
+        .with_context(|| format!("creating {}", dir.display()))?;
+    fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
+    let tmp = path.with_extension("tmp");
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&tmp)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+/// Loads config and contacts. A broken config file keeps `fallback`.
+fn load_snapshot(store: &mut Store, config_file: Option<&Path>, fallback: &Config) -> Snapshot {
+    let config = match config_file.map(Config::load) {
+        None => fallback.clone(),
+        Some(Ok(config)) => config,
+        Some(Err(e)) => {
+            warn!("{e}; keeping the previous settings");
+            fallback.clone()
+        }
+    };
+    let (contacts, errors) = store.load_all();
+    for LoadError { path, message } in &errors {
+        warn!("skipping {}: {message}", path.display());
+    }
+    Snapshot::build(config, contacts)
+}
+
+/// Handle to a running service.
+#[derive(Clone)]
+pub struct Daemon {
+    conn: Connection,
+    store: Arc<Mutex<Store>>,
+    settings: Settings,
+}
+
+/// Exports the lookup object on `conn` after loading the store. Does not claim
+/// the bus name (see [`claim_name`]); peer-to-peer connections need none.
+pub async fn serve(conn: &Connection, settings: Settings) -> anyhow::Result<Daemon> {
+    let config = match &settings.config_file {
+        Some(path) => Config::load(path)?,
+        None => Config::default(),
+    };
+    let mut store = Store::open(&settings.store_dir)?;
+    let snapshot = load_snapshot(&mut store, None, &config);
+    info!(
+        "loaded {} contacts with {} numbers from {}",
+        snapshot.contacts.len(),
+        snapshot.index.len(),
+        settings.store_dir.display()
+    );
+    let lookup = Lookup {
+        snapshot,
+        generation: 1,
+        settings: settings.clone(),
+    };
+    conn.object_server()
+        .at(OBJECT_PATH, lookup)
+        .await
+        .context("exporting the lookup object")?;
+    Ok(Daemon {
+        conn: conn.clone(),
+        store: Arc::new(Mutex::new(store)),
+        settings,
+    })
+}
+
+impl Daemon {
+    async fn iface(&self) -> zbus::Result<InterfaceRef<Lookup>> {
+        self.conn
+            .object_server()
+            .interface::<_, Lookup>(OBJECT_PATH)
+            .await
+    }
+
+    /// The current generation.
+    pub async fn generation(&self) -> anyhow::Result<u64> {
+        Ok(self.iface().await?.get().await.generation)
+    }
+
+    /// Reloads config and store. If anything changed, bumps the generation and
+    /// emits `ContactsChanged` and `PropertiesChanged`; returns whether it did.
+    pub async fn reload(&self) -> anyhow::Result<bool> {
+        let iface = self.iface().await?;
+        let fallback = iface.get().await.snapshot.config.clone();
+        let store = Arc::clone(&self.store);
+        let config_file = self.settings.config_file.clone();
+        let snapshot = tokio::task::spawn_blocking(move || {
+            let mut store = store.lock().unwrap_or_else(|e| e.into_inner());
+            load_snapshot(&mut store, config_file.as_deref(), &fallback)
+        })
+        .await
+        .context("reload task failed")?;
+        let generation = {
+            let mut lookup = iface.get_mut().await;
+            if lookup.snapshot.same_as(&snapshot) {
+                debug!("reload: nothing changed");
+                return Ok(false);
+            }
+            lookup.snapshot = snapshot;
+            lookup.generation += 1;
+            info!(
+                "reloaded {} contacts with {} numbers, generation {}",
+                lookup.snapshot.contacts.len(),
+                lookup.snapshot.index.len(),
+                lookup.generation
+            );
+            lookup.generation
+        };
+        let emitter = iface.signal_emitter();
+        Lookup::contacts_changed(emitter, generation).await?;
+        iface.get().await.generation_changed(emitter).await?;
+        Ok(true)
+    }
+
+    /// Watches the store folder and reloads (debounced) when a contact file
+    /// changes. Dotfiles and `.tmp` files are ignored. Watching stops when the
+    /// returned guard is dropped.
+    pub fn watch(&self) -> anyhow::Result<Watcher> {
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<()>();
+        let mut debouncer =
+            new_debouncer(
+                DEBOUNCE,
+                None,
+                move |result: DebounceEventResult| match result {
+                    Ok(events) => {
+                        if events
+                            .iter()
+                            .flat_map(|e| e.paths.iter())
+                            .any(|p| is_contact_file(p))
+                        {
+                            let _ = tx.send(());
+                        }
+                    }
+                    Err(errors) => {
+                        for e in errors {
+                            warn!("watching the store: {e}");
+                        }
+                    }
+                },
+            )
+            .context("starting the file watcher")?;
+        debouncer
+            .watch(&self.settings.store_dir, RecursiveMode::NonRecursive)
+            .with_context(|| format!("watching {}", self.settings.store_dir.display()))?;
+        let daemon = self.clone();
+        let task = tokio::spawn(async move {
+            while rx.recv().await.is_some() {
+                // Coalesce events that queued up while the last reload ran.
+                while rx.try_recv().is_ok() {}
+                if let Err(e) = daemon.reload().await {
+                    warn!("reload failed: {e:#}");
+                }
+            }
+        });
+        Ok(Watcher {
+            _debouncer: Box::new(debouncer),
+            task,
+        })
+    }
+}
+
+/// Keeps the store watched while alive.
+pub struct Watcher {
+    _debouncer: Box<dyn std::any::Any + Send>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for Watcher {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+/// Whether a changed path can affect the loaded contacts.
+fn is_contact_file(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    !name.starts_with('.') && !name.ends_with(".tmp")
+}
+
+/// Requests [`BUS_NAME`] without queueing. With `replace`, takes it over from
+/// a running instance (which then exits). Fails if the name is taken.
+pub async fn claim_name(conn: &Connection, replace: bool) -> anyhow::Result<()> {
+    let mut flags = RequestNameFlags::DO_NOT_QUEUE | RequestNameFlags::ALLOW_REPLACEMENT;
+    if replace {
+        flags |= RequestNameFlags::REPLACE_EXISTING;
+    }
+    let taken = || {
+        anyhow::anyhow!(
+            "the bus name {BUS_NAME} is already taken (is contactsd running? use --replace to take over)"
+        )
+    };
+    match conn.request_name_with_flags(BUS_NAME, flags).await {
+        Ok(RequestNameReply::PrimaryOwner | RequestNameReply::AlreadyOwner) => Ok(()),
+        Ok(_) | Err(zbus::Error::NameTaken) => Err(taken()),
+        Err(e) => Err(e).context("requesting the bus name"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn contact_file_filter() {
+        assert!(is_contact_file(Path::new("/s/abc.vcf")));
+        assert!(is_contact_file(Path::new("/s/notes.txt")));
+        assert!(!is_contact_file(Path::new("/s/.abc.vcf.tmp")));
+        assert!(!is_contact_file(Path::new("/s/abc.tmp")));
+        assert!(!is_contact_file(Path::new("/s/.hidden")));
+    }
+
+    #[test]
+    fn photo_written_private_and_only_once() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let cache = dir.path().join("cache/photos");
+        let path = cache.join("a.jpg");
+        write_photo(&cache, &path, b"one").expect("write");
+        assert_eq!(fs::read(&path).expect("read"), b"one");
+        let mode = |p: &Path| fs::metadata(p).expect("meta").permissions().mode() & 0o777;
+        assert_eq!(mode(&path), 0o600);
+        assert_eq!(mode(&cache), 0o700);
+        let before = fs::metadata(&path)
+            .expect("meta")
+            .modified()
+            .expect("mtime");
+        std::thread::sleep(Duration::from_millis(20));
+        write_photo(&cache, &path, b"one").expect("write");
+        let after = fs::metadata(&path)
+            .expect("meta")
+            .modified()
+            .expect("mtime");
+        assert_eq!(before, after);
+        write_photo(&cache, &path, b"two").expect("write");
+        assert_eq!(fs::read(&path).expect("read"), b"two");
+    }
+}

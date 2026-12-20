@@ -1,0 +1,6 @@
+# D-Bus activation file for the caller-name lookup service.
+# Installed to /usr/share/dbus-1/services/ (M8).
+[D-BUS Service]
+Name=io.github.juergen74.Contacts
+Exec=/usr/bin/contactsd
+SystemdService=contactsd.service
