@@ -1,0 +1,2 @@
+# Fixtures must keep their exact bytes (CRLF, Latin-1, BOM).
+tests/fixtures/** -text
