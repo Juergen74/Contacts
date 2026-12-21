@@ -92,6 +92,22 @@ struct Entry {
     shared: bool,
 }
 
+/// A contact that [`Store::delete_many`] moved into the store's hidden `.trash/`
+/// folder; [`Store::restore`] moves it back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Trashed {
+    /// The contact's UID.
+    pub uid: String,
+    /// Its file inside `.trash/`.
+    pub file: PathBuf,
+    /// Where the file was in the store (restored there if that name is still free).
+    pub original: PathBuf,
+}
+
+/// The name of the hidden folder inside the store that holds deleted contacts until
+/// they are restored (Undo) or the trash is emptied.
+pub const TRASH_DIR: &str = ".trash";
+
 /// The store folder. Use one `Store` per process; it remembers which file holds
 /// which UID (the UID inside the file is authoritative, file names are only a hint).
 #[derive(Debug)]
@@ -347,6 +363,183 @@ impl Store {
         }
         self.entries.remove(uid);
         Ok(())
+    }
+
+    /// The hidden folder that holds deleted contacts: `.trash/` inside the store.
+    /// The store never reads it as contacts.
+    pub fn trash_dir(&self) -> PathBuf {
+        self.dir.join(TRASH_DIR)
+    }
+
+    /// A free name in `.trash/` for a file called `name`.
+    fn trash_path(&self, name: &str) -> PathBuf {
+        let trash = self.trash_dir();
+        let stem = name.strip_suffix(".vcf").unwrap_or(name);
+        (1..)
+            .map(|n| {
+                if n == 1 {
+                    trash.join(format!("{stem}.vcf"))
+                } else {
+                    trash.join(format!("{stem}-{n}.vcf"))
+                }
+            })
+            .find(|path| fs::symlink_metadata(path).is_err())
+            .unwrap_or_else(|| trash.join(format!("{stem}.vcf")))
+    }
+
+    /// Moves contacts into `.trash/` (mode 700), so they can be restored with
+    /// [`Store::restore`]. A contact in its own file is moved as it is (the file
+    /// keeps every byte); one in a hand-made file with several cards is written to
+    /// its own file in the trash and removed from the shared file. Returns what was
+    /// moved, in the order of `uids`, and an error for each UID that failed (the
+    /// others are still deleted).
+    pub fn delete_many(&mut self, uids: &[String]) -> (Vec<Trashed>, Vec<(String, StoreError)>) {
+        self.ensure_indexed();
+        let mut trashed = Vec::new();
+        let mut failed = Vec::new();
+        let trash = self.trash_dir();
+        if let Err(source) = create_private_dir(&trash) {
+            let err = || StoreError::Io {
+                path: trash.clone(),
+                source: io::Error::new(source.kind(), source.to_string()),
+            };
+            return (
+                Vec::new(),
+                uids.iter().map(|u| (u.clone(), err())).collect(),
+            );
+        }
+        for uid in uids {
+            match self.trash_one(uid) {
+                Ok(item) => trashed.push(item),
+                Err(err) => failed.push((uid.clone(), err)),
+            }
+        }
+        if !trashed.is_empty() {
+            let _ = sync_dir(&trash);
+            let _ = sync_dir(&self.dir);
+        }
+        (trashed, failed)
+    }
+
+    fn trash_one(&mut self, uid: &str) -> Result<Trashed, StoreError> {
+        let entry = self
+            .entries
+            .get(uid)
+            .cloned()
+            .ok_or_else(|| StoreError::NotFound(uid.to_owned()))?;
+        let name = entry
+            .path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| format!("{}.vcf", file_stem_for(uid)));
+        let file = if entry.shared {
+            let contact = read_file(&entry.path)
+                .map_err(|message| StoreError::Io {
+                    path: entry.path.clone(),
+                    source: io::Error::other(message),
+                })?
+                .into_iter()
+                .find(|c| c.uid == uid)
+                .ok_or_else(|| StoreError::NotFound(uid.to_owned()))?;
+            let file = self.trash_path(&format!("{}.vcf", file_stem_for(uid)));
+            write_atomic(&file, write_v4(&contact.to_vcard()).as_bytes())
+                .map_err(io_error(&file))?;
+            if let Err(err) = self.remove_from_shared(&entry.path, uid) {
+                let _ = fs::remove_file(&file);
+                return Err(err);
+            }
+            file
+        } else {
+            let file = self.trash_path(&name);
+            fs::rename(&entry.path, &file).map_err(io_error(&entry.path))?;
+            file
+        };
+        self.entries.remove(uid);
+        Ok(Trashed {
+            uid: uid.to_owned(),
+            file,
+            original: entry.path,
+        })
+    }
+
+    /// Moves contacts that [`Store::delete_many`] put into `.trash/` back into the
+    /// store: to their old file name if it is still free, otherwise to a new one.
+    /// A contact whose UID is in the store again (made or imported since) stays in
+    /// the trash and is reported as failed. Returns the restored UIDs.
+    pub fn restore(&mut self, items: &[Trashed]) -> (Vec<String>, Vec<(String, StoreError)>) {
+        self.ensure_indexed();
+        let mut restored = Vec::new();
+        let mut failed = Vec::new();
+        for item in items {
+            if self.entries.contains_key(&item.uid) {
+                failed.push((
+                    item.uid.clone(),
+                    StoreError::Io {
+                        path: item.file.clone(),
+                        source: io::Error::new(
+                            io::ErrorKind::AlreadyExists,
+                            "the store has a contact with this UID again",
+                        ),
+                    },
+                ));
+                continue;
+            }
+            let original_free = item.original.parent() == Some(self.dir.as_path())
+                && fs::symlink_metadata(&item.original).is_err()
+                && !self.entries.values().any(|e| e.path == item.original);
+            let path = if original_free {
+                item.original.clone()
+            } else {
+                self.allocate_path(&item.uid)
+            };
+            match fs::rename(&item.file, &path) {
+                Ok(()) => {
+                    self.entries.insert(
+                        item.uid.clone(),
+                        Entry {
+                            path,
+                            shared: false,
+                        },
+                    );
+                    restored.push(item.uid.clone());
+                }
+                Err(source) => failed.push((
+                    item.uid.clone(),
+                    StoreError::Io {
+                        path: item.file.clone(),
+                        source,
+                    },
+                )),
+            }
+        }
+        if !restored.is_empty() {
+            let _ = sync_dir(&self.dir);
+        }
+        (restored, failed)
+    }
+
+    /// The files in `.trash/` (sorted), e.g. to move them to the desktop's trash.
+    pub fn trash_files(&self) -> Vec<PathBuf> {
+        let mut files: Vec<PathBuf> = fs::read_dir(self.trash_dir())
+            .map(|read| {
+                read.filter_map(Result::ok)
+                    .map(|e| e.path())
+                    .filter(|p| fs::symlink_metadata(p).is_ok_and(|m| m.is_file()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        files.sort();
+        files
+    }
+
+    /// Deletes every file in `.trash/` for good. Returns how many were removed.
+    pub fn empty_trash(&self) -> Result<usize, StoreError> {
+        let mut removed = 0;
+        for file in self.trash_files() {
+            fs::remove_file(&file).map_err(io_error(&file))?;
+            removed += 1;
+        }
+        Ok(removed)
     }
 
     /// Rewrites a multi-card file without the card `uid`. The remaining cards get

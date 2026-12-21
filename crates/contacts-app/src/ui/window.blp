@@ -258,14 +258,29 @@ template $ContactsWindow: Adw.ApplicationWindow {
                 child: Adw.StatusPage multi_page {
                   icon-name: "system-users-symbolic";
 
-                  child: Button {
-                    label: _("Export…");
+                  child: Box {
+                    orientation: horizontal;
+                    spacing: 12;
                     halign: center;
-                    action-name: "win.export-selected";
 
-                    styles [
-                      "pill",
-                    ]
+                    Button {
+                      label: _("Export…");
+                      action-name: "win.export-selected";
+
+                      styles [
+                        "pill",
+                      ]
+                    }
+
+                    Button multi_delete_button {
+                      label: _("Delete…");
+                      action-name: "win.delete";
+
+                      styles [
+                        "pill",
+                        "destructive-action",
+                      ]
+                    }
                   };
 
                   styles [

@@ -10,7 +10,7 @@ use crate::state::WindowState;
 use crate::transfer::{self, ImportFile};
 use adw::prelude::*;
 use adw::subclass::prelude::*;
-use contacts_core::{Config, Contact, ContactDraft, OnConflict, Paths, Query, Store};
+use contacts_core::{Config, Contact, ContactDraft, OnConflict, Paths, Query, Store, Trashed};
 use gettextrs::{gettext, ngettext};
 use gtk::{gdk, gio, glib};
 use std::cell::{Cell, RefCell};
@@ -20,6 +20,9 @@ use std::time::Duration;
 
 /// How long file changes are collected before the store is reloaded.
 const RELOAD_DEBOUNCE: Duration = Duration::from_millis(250);
+
+/// A delete that Undo can take back: the moved files and the My Card it cleared.
+type DeleteBatch = (Rc<Vec<Trashed>>, Option<String>);
 
 mod imp {
     use super::*;
@@ -56,6 +59,8 @@ mod imp {
         #[template_child]
         pub multi_page: TemplateChild<adw::StatusPage>,
         #[template_child]
+        pub multi_delete_button: TemplateChild<gtk::Button>,
+        #[template_child]
         pub card_scroller: TemplateChild<gtk::ScrolledWindow>,
         #[template_child]
         pub card_box: TemplateChild<gtk::Box>,
@@ -81,6 +86,8 @@ mod imp {
         pub config: RefCell<Config>,
         pub paths: RefCell<Option<Paths>>,
         pub store: RefCell<Option<Store>>,
+        /// The last delete (moved files, My Card it cleared), for Undo.
+        pub last_delete: RefCell<Option<DeleteBatch>>,
         pub store_failed: Cell<bool>,
         pub monitor: RefCell<Option<gio::FileMonitor>>,
         pub reload_source: RefCell<Option<glib::SourceId>>,
@@ -422,6 +429,7 @@ impl ContactsWindow {
             Ok(store) => {
                 imp.store.replace(Some(store));
                 imp.store_failed.set(false);
+                self.empty_store_trash();
                 self.reload();
                 self.watch_store(&dir);
                 // reload() only updates the actions when something was loaded.
@@ -803,6 +811,14 @@ impl ContactsWindow {
         self.imp().outer_split.shows_sidebar()
     }
 
+    /// Whether the "N Contacts Selected" page shows with a usable "Delete…" button
+    /// (for the smoke test).
+    pub fn multi_delete_available(&self) -> bool {
+        let imp = self.imp();
+        imp.card_stack.visible_child_name().as_deref() == Some("multi")
+            && imp.multi_delete_button.is_sensitive()
+    }
+
     /// Whether the edit form shows its "Delete Contact" button (for the smoke test).
     pub fn edit_form_has_delete_button(&self) -> bool {
         let mut child = self.imp().card_box.first_child();
@@ -845,10 +861,10 @@ impl ContactsWindow {
         let selected = self.selected_uid().is_some();
         self.action_set_enabled("win.new", store_open && !editing);
         self.action_set_enabled("win.edit", store_open && (editing || selected));
-        self.action_set_enabled("win.delete", store_open && selected && !editing);
+        let any_selected = self.selected_count() > 0;
+        self.action_set_enabled("win.delete", store_open && any_selected && !editing);
         let editing_saved = imp.editor.borrow().as_ref().is_some_and(|e| !e.is_new());
         self.action_set_enabled("win.delete-editing", store_open && editing_saved);
-        let any_selected = self.selected_count() > 0;
         let has_contacts = self.contacts().n_items() > 0;
         self.action_set_enabled("win.import", store_open && !editing);
         self.action_set_enabled(
@@ -881,13 +897,15 @@ impl ContactsWindow {
             .is_some_and(|e| e.draft().validate().is_ok())
     }
 
-    /// The Delete key deletes the selected contact, but only while the list or the
-    /// card has the focus (never while typing in the search entry).
+    /// The Delete key asks to delete the selected contacts (one or several), but
+    /// only while the list, the card or the "N Contacts Selected" page has the focus
+    /// (never while typing in the search entry).
     fn setup_delete_key(&self) {
         let imp = self.imp();
         for widget in [
             imp.contact_list.upcast_ref::<gtk::Widget>(),
             imp.card_scroller.upcast_ref::<gtk::Widget>(),
+            imp.multi_page.upcast_ref::<gtk::Widget>(),
         ] {
             let controller = gtk::ShortcutController::new();
             controller.add_shortcut(gtk::Shortcut::new(
@@ -1080,15 +1098,25 @@ impl ContactsWindow {
         dialog.present(Some(self));
     }
 
-    /// Asks before deleting the selected contact.
+    /// Asks before deleting the selected contacts: "Delete NAME?" for one,
+    /// "Delete N contacts?" for several.
     pub fn confirm_delete(&self) {
         if self.is_editing() {
             return;
         }
-        let Some(item) = self.selected_item() else {
-            return;
-        };
-        self.ask_delete(&item.uid(), &item.display_name(), false);
+        let items = self.selected_items();
+        match items.as_slice() {
+            [] => {}
+            [item] => self.ask_delete(vec![item.uid()], &item.display_name(), false),
+            items => {
+                let n = u32::try_from(items.len()).unwrap_or(u32::MAX);
+                // Translators: {} is a number of contacts (always 2 or more).
+                let heading = ngettext("Delete {} contact?", "Delete {} contacts?", n)
+                    .replace("{}", &items.len().to_string());
+                let uids = items.iter().map(ContactObject::uid).collect();
+                self.ask_delete_with_heading(uids, &heading, false);
+            }
+        }
     }
 
     /// Asks whether to delete the contact being edited (the edit form's
@@ -1102,19 +1130,21 @@ impl ContactsWindow {
         }
         let original = draft.original();
         let name = original.display_name(&self.imp().config.borrow());
-        self.ask_delete(&original.uid, &name, true);
+        self.ask_delete(vec![original.uid.clone()], &name, true);
     }
 
     /// The "Delete NAME?" dialog. With `editing`, edit mode ends before the delete.
-    fn ask_delete(&self, uid: &str, name: &str, editing: bool) {
-        let uid = uid.to_owned();
+    fn ask_delete(&self, uids: Vec<String>, name: &str, editing: bool) {
         // Translators: {} is the contact's name.
         let heading = gettext("Delete {}?").replace("{}", name);
+        self.ask_delete_with_heading(uids, &heading, editing);
+    }
+
+    /// The delete confirmation; "Delete" deletes `uids`.
+    fn ask_delete_with_heading(&self, uids: Vec<String>, heading: &str, editing: bool) {
         let dialog = adw::AlertDialog::new(
-            Some(&heading),
-            Some(&gettext(
-                "The contact is moved to the trash, where you can restore it.",
-            )),
+            Some(heading),
+            Some(&gettext("You can undo this right after deleting.")),
         );
         dialog.add_responses(&[
             ("cancel", &gettext("Cancel")),
@@ -1130,7 +1160,7 @@ impl ContactsWindow {
                 self,
                 move |_, response| {
                     if response == "delete" {
-                        window.delete_contact_now(&uid, editing);
+                        window.delete_contacts_now(&uids, editing);
                     }
                 }
             ),
@@ -1140,44 +1170,65 @@ impl ContactsWindow {
 
     /// Deletes without asking; with `editing`, leaves edit mode first (the edits
     /// are dropped). Used by the dialog and the smoke test.
-    pub fn delete_contact_now(&self, uid: &str, editing: bool) -> bool {
+    pub fn delete_contacts_now(&self, uids: &[String], editing: bool) -> bool {
         if editing && self.is_editing() {
             self.leave_edit();
         }
-        self.delete_contact(uid)
+        self.delete_contacts(uids)
     }
 
-    /// Moves a contact's file to the trash (a hand-made file with several cards is
-    /// rewritten without it instead), then selects the neighbour.
+    /// Deletes one contact without asking (the smoke test).
+    pub fn delete_contact_now(&self, uid: &str, editing: bool) -> bool {
+        self.delete_contacts_now(&[uid.to_owned()], editing)
+    }
+
+    /// Deletes one contact without asking (the smoke test).
     pub fn delete_contact(&self, uid: &str) -> bool {
+        self.delete_contacts(&[uid.to_owned()])
+    }
+
+    /// Moves contacts into the store's hidden `.trash/` folder, selects the
+    /// neighbour and shows a toast with Undo. If My Card is among them, it is
+    /// cleared (and set again on Undo). Returns whether at least one was deleted.
+    pub fn delete_contacts(&self, uids: &[String]) -> bool {
         let imp = self.imp();
+        if uids.is_empty() {
+            return false;
+        }
+        let names: Vec<String> = uids
+            .iter()
+            .filter_map(|uid| self.find_item(uid))
+            .map(|item| item.display_name())
+            .collect();
         let position = self
             .selection()
             .map(|s| s.selection())
             .filter(|set| !set.is_empty())
             .map(|set| set.minimum());
-        let result = {
+        let (trashed, failed) = {
             let mut store = imp.store.borrow_mut();
             let Some(store) = store.as_mut() else {
                 return false;
             };
-            if store.shares_file(uid) {
-                store.delete(uid).map_err(|e| e.to_string())
-            } else {
-                match store.path_of(uid) {
-                    Some(path) => gio::File::for_path(path)
-                        .trash(gio::Cancellable::NONE)
-                        .map_err(|e| e.to_string()),
-                    None => Err(format!("no file for contact {uid}")),
-                }
-            }
+            store.delete_many(uids)
         };
-        if let Err(err) = result {
+        for (uid, err) in &failed {
             tracing::error!("cannot delete {uid}: {err}");
-            self.toast(&gettext("The contact could not be moved to the trash"));
+        }
+        if trashed.is_empty() {
+            self.toast(&gettext("The contacts could not be deleted"));
             return false;
         }
-        tracing::info!("deleted contact {uid}");
+        for item in &trashed {
+            tracing::info!("deleted contact {}", item.uid);
+        }
+        let me = imp.config.borrow().me_uid.clone();
+        let cleared_me = me.filter(|me| trashed.iter().any(|t| &t.uid == me));
+        if cleared_me.is_some() {
+            let mut config = imp.config.borrow().clone();
+            config.me_uid = None;
+            self.apply_config(config);
+        }
         self.select_none();
         self.reload();
         if let Some(position) = position.filter(|p| *p != gtk::INVALID_LIST_POSITION) {
@@ -1191,7 +1242,118 @@ impl ContactsWindow {
         }
         self.show_selected_card(true);
         self.update_actions();
+
+        let text = match (trashed.len(), names.as_slice()) {
+            // Translators: {} is the contact's name.
+            (1, [name]) => gettext("{} deleted").replace("{}", name),
+            (n, _) => {
+                let count = u32::try_from(n).unwrap_or(u32::MAX);
+                // Translators: {} is a number of contacts.
+                ngettext("{} contact deleted", "{} contacts deleted", count)
+                    .replace("{}", &n.to_string())
+            }
+        };
+        let toast = adw::Toast::new(&text);
+        toast.set_button_label(Some(&gettext("Undo")));
+        toast.set_timeout(10);
+        let trashed = Rc::new(trashed);
+        imp.last_delete
+            .replace(Some((trashed.clone(), cleared_me.clone())));
+        toast.connect_button_clicked(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |_| {
+                window.undo_delete(&trashed, cleared_me.clone());
+            }
+        ));
+        imp.toast_overlay.add_toast(toast);
+        if !failed.is_empty() {
+            self.toast(&gettext("Some contacts could not be deleted"));
+        }
         true
+    }
+
+    /// Undo of [`ContactsWindow::delete_contacts`]: moves the files back, sets My
+    /// Card again if it was cleared (and nothing else was made My Card since) and
+    /// selects the restored contacts.
+    pub fn undo_delete(&self, trashed: &[Trashed], me: Option<String>) -> bool {
+        let imp = self.imp();
+        imp.last_delete.replace(None);
+        let (restored, failed) = {
+            let mut store = imp.store.borrow_mut();
+            let Some(store) = store.as_mut() else {
+                return false;
+            };
+            store.restore(trashed)
+        };
+        for (uid, err) in &failed {
+            tracing::error!("cannot restore {uid}: {err}");
+        }
+        tracing::info!("restored {} contacts", restored.len());
+        if let Some(me) = me.filter(|me| restored.contains(me)) {
+            if imp.config.borrow().me_uid.is_none() {
+                let mut config = imp.config.borrow().clone();
+                config.me_uid = Some(me);
+                self.apply_config(config);
+            }
+        }
+        self.reload();
+        match restored.as_slice() {
+            [] => {}
+            [uid] => {
+                self.select_uid(uid, false);
+            }
+            uids => {
+                self.select_uids(uids);
+            }
+        }
+        self.show_selected_card(true);
+        self.update_actions();
+        if !failed.is_empty() {
+            self.toast(&gettext("Some contacts could not be restored"));
+        }
+        !restored.is_empty()
+    }
+
+    /// Undoes the last delete, like the toast's Undo button (the smoke test).
+    pub fn undo_last_delete(&self) -> bool {
+        let last = self.imp().last_delete.borrow().clone();
+        last.is_some_and(|(trashed, me)| self.undo_delete(&trashed, me))
+    }
+
+    /// How many contacts are selected (for the smoke test).
+    pub fn selection_size(&self) -> u64 {
+        self.selected_count()
+    }
+
+    /// Selects the first `n` contacts of the list (the smoke test).
+    pub fn select_first(&self, n: u32) {
+        if let Some(selection) = self.selection() {
+            let n = n.min(selection.n_items());
+            if n > 0 {
+                self.with_suppressed_nav(false, || {
+                    selection.select_range(0, n, true);
+                });
+            }
+        }
+    }
+
+    /// Clears the store's hidden `.trash/` folder at startup: deleted contacts that
+    /// were not undone go to the desktop's trash (or are removed if there is none).
+    fn empty_store_trash(&self) {
+        let files = match self.imp().store.borrow().as_ref() {
+            Some(store) => store.trash_files(),
+            None => return,
+        };
+        for file in files {
+            let result = gio::File::for_path(&file)
+                .trash(gio::Cancellable::NONE)
+                .map_err(|e| e.to_string())
+                .or_else(|_| std::fs::remove_file(&file).map_err(|e| e.to_string()));
+            if let Err(err) = result {
+                tracing::warn!("cannot empty {}: {err}", file.display());
+            }
+        }
     }
 
     // ----- Import, export, My Card, settings (M7) -----

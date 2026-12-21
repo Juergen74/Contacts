@@ -496,3 +496,63 @@ async fn get_all_numbers_is_fast() {
     eprintln!("GetAllNumbers on 5,000 contacts: {elapsed:?}");
     assert!(elapsed < Duration::from_millis(50), "{elapsed:?}");
 }
+
+/// M10: deleting several contacts into the store's `.trash/` removes their numbers
+/// from lookups, and restoring them (Undo) brings them back.
+#[tokio::test]
+async fn delete_many_and_undo() {
+    let env = TestEnv::new(&[]);
+    let mut store = contacts_core::Store::open(env.store()).expect("open");
+    let numbers: Vec<String> = (1..=5).map(|i| format!("030 555-01{i:02}")).collect();
+    for (i, number) in numbers.iter().enumerate() {
+        let text = card(&format!("u{i}"), &format!("Person {i}"), number);
+        let report = store.import(text.as_bytes(), contacts_core::OnConflict::Replace);
+        assert_eq!(report.added.len(), 1);
+    }
+    let (daemon, proxy, _server) = start(&env).await;
+    let _watcher = daemon.watch().expect("watch");
+    let mut changed = proxy.receive_contacts_changed().await.expect("subscribe");
+    for number in &numbers {
+        assert_eq!(proxy.lookup_number(number).await.expect("call").len(), 1);
+    }
+
+    let uids: Vec<String> = (0..5).map(|i| format!("u{i}")).collect();
+    let (trashed, failed) = store.delete_many(&uids);
+    assert!(failed.is_empty(), "{failed:?}");
+    tokio::time::timeout(CHANGE_TIMEOUT * 3, changed.next())
+        .await
+        .expect("ContactsChanged after the delete")
+        .expect("stream");
+    // Changes may arrive in more than one batch; wait until all numbers are gone.
+    let deadline = Instant::now() + CHANGE_TIMEOUT * 3;
+    loop {
+        let mut left = 0;
+        for number in &numbers {
+            left += proxy.lookup_number(number).await.expect("call").len();
+        }
+        if left == 0 {
+            break;
+        }
+        assert!(Instant::now() < deadline, "{left} numbers still resolve");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    let (restored, failed) = store.restore(&trashed);
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(restored.len(), 5);
+    let deadline = Instant::now() + CHANGE_TIMEOUT * 3;
+    loop {
+        let mut found = 0;
+        for number in &numbers {
+            found += proxy.lookup_number(number).await.expect("call").len();
+        }
+        if found == 5 {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "only {found} numbers resolve again"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
