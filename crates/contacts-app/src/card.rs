@@ -3,7 +3,7 @@
 //! Everything here is a pure function of a [`Contact`] and the [`Config`], so it is
 //! tested without a display. `card_view.rs` turns a [`Card`] into widgets.
 
-use contacts_core::{Address, Config, Contact, Kind, Label, PartialDate};
+use contacts_core::{Address, Config, Contact, Kind, Label, MapProvider, PartialDate};
 use gettextrs::gettext;
 
 /// What activating a row (or a quick button) does.
@@ -134,25 +134,9 @@ pub fn address_lines(address: &Address) -> Vec<String> {
     .collect()
 }
 
-/// An OpenStreetMap search URL for an address.
-pub fn map_url(address: &Address) -> String {
-    let query = address_lines(address).join(", ");
-    format!(
-        "https://www.openstreetmap.org/search?query={}",
-        percent_encode(&query)
-    )
-}
-
-fn percent_encode(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() * 3);
-    for byte in text.bytes() {
-        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
-            out.push(byte as char);
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    out
+/// A map search URL for an address, on the map chosen in Preferences.
+pub fn map_url(address: &Address, provider: MapProvider) -> String {
+    provider.search_url(&address_lines(address).join(", "))
 }
 
 /// A localized date, e.g. "April 1, 1980", or "March 15" without a year.
@@ -264,7 +248,7 @@ pub fn build_card(contact: &Contact, config: &Config) -> Card {
                     label: label_text(&a.label),
                     value: value.clone(),
                     action: RowAction::None,
-                    map_url: Some(map_url(&a.value)),
+                    map_url: Some(map_url(&a.value, config.map_provider)),
                     copy_text: value,
                 }
             })
@@ -489,6 +473,16 @@ mod tests {
         assert_eq!(
             address.map_url.as_deref(),
             Some("https://www.openstreetmap.org/search?query=Musterstr.%201%2C%20Haus%20B%2C%2010115%20Berlin%2C%20Deutschland")
+        );
+        let google = Config {
+            map_provider: MapProvider::Google,
+            ..Config::default()
+        };
+        assert_eq!(
+            build_card(&sample(), &google).sections[3].rows[0]
+                .map_url
+                .as_deref(),
+            Some("https://www.google.com/maps/search/?api=1&query=Musterstr.%201%2C%20Haus%20B%2C%2010115%20Berlin%2C%20Deutschland")
         );
         let birthday = &card.sections[4].rows[0];
         assert_eq!(birthday.label, "birthday");

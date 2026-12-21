@@ -98,6 +98,7 @@ fn main() -> glib::ExitCode {
         app.set_accels_for_action("win.import", &["<Control>i"]);
         app.set_accels_for_action("win.export-selected", &["<Control>e"]);
         app.set_accels_for_action("win.preferences", &["<Control>comma"]);
+        app.set_accels_for_action("win.toggle-sidebar", &["F9"]);
         app.set_accels_for_action("win.show-help-overlay", &["<Control>question"]);
         app.set_accels_for_action("window.close", &["<Control>w"]);
         app.set_accels_for_action("app.quit", &["<Control>q"]);

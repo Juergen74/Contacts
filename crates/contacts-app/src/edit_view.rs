@@ -134,6 +134,11 @@ impl Editor {
         self.inner.draft.borrow().clone()
     }
 
+    /// Whether the draft is a new contact that was never saved.
+    pub fn is_new(&self) -> bool {
+        self.inner.draft.borrow().is_new()
+    }
+
     /// Changes the draft from code (used by the smoke test), then rebuilds the form.
     pub fn update(&self, f: impl FnOnce(&mut ContactDraft)) {
         f(&mut self.inner.draft.borrow_mut());
@@ -222,6 +227,9 @@ fn rebuild(inner: &Rc<Inner>) {
     address_groups(inner);
     container.append(&dates_group(inner));
     container.append(&note_group(inner));
+    if !inner.draft.borrow().is_new() {
+        container.append(&delete_button());
+    }
 
     if let Some(widget) = inner.focus_widget.borrow().clone() {
         glib::idle_add_local_once(move || {
@@ -929,6 +937,19 @@ fn month_name(month: u32) -> String {
         .and_then(|dt| dt.format("%B").ok())
         .map(|s| s.to_string())
         .unwrap_or_else(|| month.to_string())
+}
+
+/// "Delete Contact" at the bottom of the form (not for a new, unsaved contact).
+/// It runs `win.delete-editing`, which asks first, like the card menu's delete.
+fn delete_button() -> gtk::Widget {
+    let button = gtk::Button::with_label(&gettext("Delete Contact"));
+    button.set_widget_name("edit-delete");
+    button.set_action_name(Some("win.delete-editing"));
+    button.set_halign(gtk::Align::Center);
+    button.set_margin_top(12);
+    button.add_css_class("pill");
+    button.add_css_class("destructive-action");
+    button.upcast()
 }
 
 fn note_group(inner: &Rc<Inner>) -> gtk::Widget {

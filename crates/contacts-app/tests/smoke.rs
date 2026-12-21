@@ -16,8 +16,8 @@ fn fixtures() -> &'static Path {
     Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures"))
 }
 
-fn run_smoke(store: &Path, size: &str, extra_env: &[(&str, &str)]) {
-    run_smoke_mode(store, "view", size, extra_env);
+fn run_smoke(store: &Path, size: &str, extra_env: &[(&str, &str)]) -> String {
+    run_smoke_mode(store, "view", size, extra_env)
 }
 
 fn run_smoke_mode(store: &Path, mode: &str, size: &str, extra_env: &[(&str, &str)]) -> String {
@@ -165,5 +165,44 @@ fn smoke_test_edit_new_save_delete() -> Result<(), Box<dyn std::error::Error>> {
     let remaining = load(&store_dir);
     assert_eq!(remaining.len(), before.len() - 1);
     assert!(!remaining.iter().any(|c| c.uid == edited.uid));
+    Ok(())
+}
+
+/// M9: the lists sidebar toggle and the edit form's "Delete Contact" button.
+#[test]
+fn smoke_test_sidebar_and_edit_form_delete() -> Result<(), Box<dyn std::error::Error>> {
+    if !has_display() {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "no display in CI: run the tests under xvfb-run"
+        );
+        eprintln!("skipping the GUI smoke test: no display");
+        return Ok(());
+    }
+    let dir = tempfile::tempdir()?;
+    let store_dir = imported_store(dir.path())?;
+    let before = load(&store_dir);
+
+    // Wide: the sidebar shows; F9 hides it. Narrow: it starts hidden (overlay).
+    let stderr = run_smoke(&store_dir, "1100x700", &[]);
+    assert!(stderr.contains("sidebar shown: true"), "{stderr}");
+    let stderr = run_smoke_mode(&store_dir, "toggle-sidebar", "1100x700", &[]);
+    assert!(stderr.contains("sidebar shown: false"), "{stderr}");
+    let stderr = run_smoke(&store_dir, "600x700", &[]);
+    assert!(stderr.contains("sidebar shown: false"), "{stderr}");
+    let stderr = run_smoke_mode(&store_dir, "toggle-sidebar", "600x700", &[]);
+    assert!(stderr.contains("sidebar shown: true"), "{stderr}");
+
+    // The edit form of a saved contact has the button, a new contact's doesn't.
+    let stderr = run_smoke_mode(&store_dir, "edit", "1100x700", &[]);
+    assert!(stderr.contains("delete button: true"), "{stderr}");
+    let stderr = run_smoke_mode(&store_dir, "new", "1100x700", &[]);
+    assert!(stderr.contains("delete button: false"), "{stderr}");
+
+    // Deleting from the edit form ends edit mode and deletes the contact.
+    let stderr = run_smoke_mode(&store_dir, "edit-delete", "1100x700", &[]);
+    assert!(stderr.contains("deleted contact"), "{stderr}");
+    assert!(stderr.contains("editing: false"), "{stderr}");
+    assert_eq!(load(&store_dir).len(), before.len() - 1);
     Ok(())
 }

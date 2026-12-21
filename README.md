@@ -98,3 +98,17 @@ Tests: `dbus-run-session -- xvfb-run -a cargo test --workspace` (needs `xvfb` an
 that `po/de.po` translates all of them.
 
 The plan and the notes of each milestone are in [docs/](docs/).
+
+### Releasing
+
+Nothing is released yet. Before the first release:
+
+1. Check again that no Ubuntu or Mint package is called `contacts-linux`
+   (`apt-cache policy contacts-linux` on Mint, and <https://packages.ubuntu.com>).
+   On 21 Dec 2026 there was none.
+2. Set the version in `Cargo.toml`, `packaging/changelog` and `CHANGELOG.md`.
+3. Push a tag `v<version>`; the Release workflow builds, tests and attaches the .deb.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

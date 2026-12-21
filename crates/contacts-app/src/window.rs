@@ -30,7 +30,7 @@ mod imp {
         #[template_child]
         pub toast_overlay: TemplateChild<adw::ToastOverlay>,
         #[template_child]
-        pub outer_split: TemplateChild<adw::NavigationSplitView>,
+        pub outer_split: TemplateChild<adw::OverlaySplitView>,
         #[template_child]
         pub inner_split: TemplateChild<adw::NavigationSplitView>,
         #[template_child]
@@ -97,6 +97,9 @@ mod imp {
         pub close_confirmed: Cell<bool>,
         /// The format last chosen in the export dialog (index into `EXPORT_FORMATS`).
         pub export_format: Cell<u32>,
+        /// Whether the lists sidebar should show when the window is wide enough
+        /// (F9 or the header bar button). A narrow window overlays it on demand.
+        pub sidebar_wanted: Cell<bool>,
     }
 
     #[glib::object_subclass]
@@ -137,6 +140,9 @@ mod imp {
             klass.install_action("win.delete", None, |window, _, _| {
                 window.confirm_delete();
             });
+            klass.install_action("win.delete-editing", None, |window, _, _| {
+                window.confirm_delete_editing();
+            });
             klass.install_action("win.import", None, |window, _, _| {
                 window.choose_import_files();
             });
@@ -169,6 +175,7 @@ mod imp {
         fn constructed(&self) {
             self.parent_constructed();
             self.obj().setup_list();
+            self.obj().setup_sidebar();
             self.obj().setup_delete_key();
             self.obj().setup_escape();
             self.obj().setup_drop_target();
@@ -215,6 +222,7 @@ impl ContactsWindow {
             if state.maximized {
                 window.maximize();
             }
+            window.set_sidebar_wanted(state.sidebar);
         }
         let config = match Config::load(&paths.config_file) {
             Ok(config) => config,
@@ -237,6 +245,50 @@ impl ContactsWindow {
             .borrow()
             .clone()
             .unwrap_or_else(gio::ListStore::new::<ContactObject>)
+    }
+
+    /// The lists sidebar: `win.toggle-sidebar` (F9, header bar button) shows and
+    /// hides it. On a wide window the choice is remembered; on a narrow one the
+    /// sidebar overlays the list and closes again after a pick.
+    fn setup_sidebar(&self) {
+        let imp = self.imp();
+        imp.sidebar_wanted.set(true);
+        let action = gio::PropertyAction::new("toggle-sidebar", &*imp.outer_split, "show-sidebar");
+        self.add_action(&action);
+        imp.outer_split.connect_show_sidebar_notify(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |split| {
+                if !split.is_collapsed() {
+                    window.imp().sidebar_wanted.set(split.shows_sidebar());
+                }
+            }
+        ));
+        imp.outer_split.connect_collapsed_notify(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |split| {
+                let wanted = window.imp().sidebar_wanted.get();
+                split.set_show_sidebar(!split.is_collapsed() && wanted);
+            }
+        ));
+    }
+
+    /// Shows or hides the lists sidebar on a wide window (and remembers it).
+    pub fn set_sidebar_wanted(&self, shown: bool) {
+        let imp = self.imp();
+        imp.sidebar_wanted.set(shown);
+        if !imp.outer_split.is_collapsed() {
+            imp.outer_split.set_show_sidebar(shown);
+        }
+    }
+
+    /// Closes the sidebar when it overlays the list on a narrow window.
+    fn hide_overlay_sidebar(&self) {
+        let split = &self.imp().outer_split;
+        if split.is_collapsed() {
+            split.set_show_sidebar(false);
+        }
     }
 
     fn selection(&self) -> Option<gtk::MultiSelection> {
@@ -329,7 +381,7 @@ impl ContactsWindow {
         imp.groups_list.connect_row_activated(glib::clone!(
             #[weak(rename_to = window)]
             self,
-            move |_, _| window.imp().outer_split.set_show_content(true)
+            move |_, _| window.hide_overlay_sidebar()
         ));
 
         // Going back to the list on a narrow window: forget the selection so that
@@ -508,9 +560,7 @@ impl ContactsWindow {
 
     fn focus_search(&self) {
         let imp = self.imp();
-        if imp.outer_split.is_collapsed() {
-            imp.outer_split.set_show_content(true);
-        }
+        self.hide_overlay_sidebar();
         if imp.inner_split.is_collapsed() {
             imp.inner_split.set_show_content(false);
         }
@@ -748,6 +798,23 @@ impl ContactsWindow {
         self.imp().shown_uid.borrow().is_some()
     }
 
+    /// Whether the lists sidebar is visible (for the smoke test).
+    pub fn sidebar_shown(&self) -> bool {
+        self.imp().outer_split.shows_sidebar()
+    }
+
+    /// Whether the edit form shows its "Delete Contact" button (for the smoke test).
+    pub fn edit_form_has_delete_button(&self) -> bool {
+        let mut child = self.imp().card_box.first_child();
+        while let Some(widget) = child {
+            if widget.widget_name() == "edit-delete" {
+                return true;
+            }
+            child = widget.next_sibling();
+        }
+        false
+    }
+
     /// Sets the search text as if typed.
     pub fn search_for(&self, text: &str) {
         self.imp().search_entry.set_text(text);
@@ -779,6 +846,8 @@ impl ContactsWindow {
         self.action_set_enabled("win.new", store_open && !editing);
         self.action_set_enabled("win.edit", store_open && (editing || selected));
         self.action_set_enabled("win.delete", store_open && selected && !editing);
+        let editing_saved = imp.editor.borrow().as_ref().is_some_and(|e| !e.is_new());
+        self.action_set_enabled("win.delete-editing", store_open && editing_saved);
         let any_selected = self.selected_count() > 0;
         let has_contacts = self.contacts().n_items() > 0;
         self.action_set_enabled("win.import", store_open && !editing);
@@ -882,9 +951,7 @@ impl ContactsWindow {
         if imp.inner_split.is_collapsed() {
             imp.inner_split.set_show_content(true);
         }
-        if imp.outer_split.is_collapsed() {
-            imp.outer_split.set_show_content(true);
-        }
+        self.hide_overlay_sidebar();
         self.update_actions();
         if let Some(editor) = imp.editor.borrow().as_ref() {
             editor.focus_first();
@@ -1021,10 +1088,28 @@ impl ContactsWindow {
         let Some(item) = self.selected_item() else {
             return;
         };
-        let name = item.display_name();
-        let uid = item.uid();
+        self.ask_delete(&item.uid(), &item.display_name(), false);
+    }
+
+    /// Asks whether to delete the contact being edited (the edit form's
+    /// "Delete Contact" button); yes discards the edits and deletes it.
+    pub fn confirm_delete_editing(&self) {
+        let Some(draft) = self.imp().editor.borrow().as_ref().map(Editor::draft) else {
+            return;
+        };
+        if draft.is_new() {
+            return;
+        }
+        let original = draft.original();
+        let name = original.display_name(&self.imp().config.borrow());
+        self.ask_delete(&original.uid, &name, true);
+    }
+
+    /// The "Delete NAME?" dialog. With `editing`, edit mode ends before the delete.
+    fn ask_delete(&self, uid: &str, name: &str, editing: bool) {
+        let uid = uid.to_owned();
         // Translators: {} is the contact's name.
-        let heading = gettext("Delete {}?").replace("{}", &name);
+        let heading = gettext("Delete {}?").replace("{}", name);
         let dialog = adw::AlertDialog::new(
             Some(&heading),
             Some(&gettext(
@@ -1045,12 +1130,21 @@ impl ContactsWindow {
                 self,
                 move |_, response| {
                     if response == "delete" {
-                        window.delete_contact(&uid);
+                        window.delete_contact_now(&uid, editing);
                     }
                 }
             ),
         );
         dialog.present(Some(self));
+    }
+
+    /// Deletes without asking; with `editing`, leaves edit mode first (the edits
+    /// are dropped). Used by the dialog and the smoke test.
+    pub fn delete_contact_now(&self, uid: &str, editing: bool) -> bool {
+        if editing && self.is_editing() {
+            self.leave_edit();
+        }
+        self.delete_contact(uid)
     }
 
     /// Moves a contact's file to the trash (a hand-made file with several cards is
@@ -1602,6 +1696,7 @@ impl ContactsWindow {
             .website("https://github.com/Juergen74/Contacts")
             .issue_url("https://github.com/Juergen74/Contacts/issues")
             .translator_credits(gettext("translator-credits"))
+            .license_type(gtk::License::MitX11)
             .build();
         dialog.present(Some(self));
     }
@@ -1635,6 +1730,7 @@ impl ContactsWindow {
             width,
             height,
             maximized: self.is_maximized(),
+            sidebar: imp.sidebar_wanted.get(),
         };
         if let Err(err) = state.save(&dir.join("window.toml")) {
             tracing::warn!("cannot save the window state: {err}");

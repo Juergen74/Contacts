@@ -1,7 +1,8 @@
-//! The Preferences dialog: sort order, display order and the default country code.
+//! The Preferences dialog: sort order, display order, the default country code
+//! and the map used for addresses.
 
 use adw::prelude::*;
-use contacts_core::{Config, DisplayOrder, SortOrder};
+use contacts_core::{Config, DisplayOrder, MapProvider, SortOrder};
 use gettextrs::gettext;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -35,14 +36,14 @@ pub fn country_position(code: &str) -> usize {
 }
 
 /// A typed country code cleaned up: digits only (a leading `+` or `00` dropped),
-/// at most 4 digits; `None` if nothing usable is left.
+/// at most 3 digits (the longest calling codes); `None` if nothing usable is left.
 pub fn clean_country_code(text: &str) -> Option<String> {
     let text = text.trim();
     let text = text
         .strip_prefix('+')
         .or_else(|| text.strip_prefix("00"))
         .unwrap_or(text);
-    if text.is_empty() || text.len() > 4 || !text.chars().all(|c| c.is_ascii_digit()) {
+    if text.is_empty() || text.len() > 3 || !text.chars().all(|c| c.is_ascii_digit()) {
         return None;
     }
     if text.starts_with('0') {
@@ -110,8 +111,23 @@ pub fn dialog(config: &Config, on_change: impl Fn(Config) + 'static) -> adw::Pre
     phone_group.add(&country_row);
     phone_group.add(&code_row);
 
+    let maps_group = adw::PreferencesGroup::new();
+    maps_group.set_title(&gettext("Maps"));
+    let map_row = adw::ComboRow::new();
+    map_row.set_title(&gettext("Open Addresses In"));
+    map_row.set_model(Some(&gtk::StringList::new(&[
+        "OpenStreetMap",
+        "Google Maps",
+    ])));
+    map_row.set_selected(match config.map_provider {
+        MapProvider::Openstreetmap => 0,
+        MapProvider::Google => 1,
+    });
+    maps_group.add(&map_row);
+
     page.add(&list_group);
     page.add(&phone_group);
+    page.add(&maps_group);
     dialog.add(&page);
 
     let apply = {
@@ -148,6 +164,17 @@ pub fn dialog(config: &Config, on_change: impl Fn(Config) + 'static) -> adw::Pre
                 DisplayOrder::GivenFirst
             };
             apply(&|c| c.display_order = order);
+        }
+    });
+    map_row.connect_selected_notify({
+        let apply = apply.clone();
+        move |row| {
+            let provider = if row.selected() == 1 {
+                MapProvider::Google
+            } else {
+                MapProvider::Openstreetmap
+            };
+            apply(&|c| c.map_provider = provider);
         }
     });
     // The dropdown fills the entry, the entry moves the dropdown; `syncing` stops
@@ -208,6 +235,8 @@ mod tests {
         assert_eq!(clean_country_code(""), None);
         assert_eq!(clean_country_code("4a"), None);
         assert_eq!(clean_country_code("12345"), None);
+        // config.toml accepts at most 3 digits, so the dialog must too.
+        assert_eq!(clean_country_code("1234"), None);
         assert_eq!(clean_country_code("0"), None);
     }
 }

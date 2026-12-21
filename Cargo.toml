@@ -13,6 +13,7 @@ version = "0.1.0"
 edition = "2021"
 repository = "https://github.com/Juergen74/Contacts"
 publish = false
+license = "MIT"
 
 [workspace.dependencies]
 vcard-lite = { path = "crates/vcard-lite" }

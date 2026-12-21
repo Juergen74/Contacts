@@ -12,7 +12,7 @@ pub const DEFAULT_COUNTRY_CODE: &str = "49";
 /// that can never match a contact (`**610`, `anonymous`, `00`, empty).
 ///
 /// Separators (space, tab, `-`, `.`, `/`) are removed, a leading `tel:` is stripped,
-/// an optional trunk prefix written as `+CC(0)` or `00CC(0)` is dropped, then
+/// an optional trunk prefix written as `+CC(0)` or `00CC(0)` (any country code) is dropped, then
 /// parentheses are removed. International numbers (`+…`, `00…`) become `+<digits>`;
 /// national numbers with a leading `0` become `+<country_code><rest>`; anything
 /// else (a local number without area code) is kept as it is.
@@ -31,13 +31,7 @@ pub fn match_key(number: &str, country_code: &str) -> Option<String> {
         .collect();
 
     // Drop a trunk prefix only when it is explicitly marked as optional.
-    let plus_trunk = format!("+{country_code}(0)");
-    let zero_trunk = format!("00{country_code}(0)");
-    if compact.starts_with(&plus_trunk) {
-        compact.replace_range(1 + country_code.len()..plus_trunk.len(), "");
-    } else if compact.starts_with(&zero_trunk) {
-        compact.replace_range(2 + country_code.len()..zero_trunk.len(), "");
-    }
+    drop_optional_trunk(&mut compact);
 
     compact.retain(|c| c != '(' && c != ')');
 
@@ -67,6 +61,28 @@ pub fn match_key(number: &str, country_code: &str) -> Option<String> {
     }
 
     Some(compact)
+}
+
+/// Removes the optional trunk prefix `(0)` written right after a country code
+/// of one to three digits: `+43(0)1…` becomes `+431…`, `0049(0)30…` becomes
+/// `004930…`. FritzMonitor drops it only after its own country code; this does
+/// it after any country code, so `+43 (0)1 234` matches a call from `0043 1 234`.
+fn drop_optional_trunk(compact: &mut String) {
+    let start = if compact.starts_with('+') {
+        1
+    } else if compact.starts_with("00") {
+        2
+    } else {
+        return;
+    };
+    let code_len = compact[start..]
+        .bytes()
+        .take_while(u8::is_ascii_digit)
+        .count();
+    let trunk = start + code_len;
+    if (1..=3).contains(&code_len) && compact[trunk..].starts_with("(0)") {
+        compact.replace_range(trunk..trunk + 3, "");
+    }
 }
 
 /// Removes a leading `tel:` (any case), as used by vCard 4.0 URI values.
@@ -131,8 +147,14 @@ mod tests {
             ("TEL:0305550124", Some("+49305550124")),
             ("030/555.01\t24", Some("+49305550124")),
             ("+49(0)305550124", Some("+49305550124")),
-            // The (0) is only dropped right after the own country code.
-            ("+43 (0)1 5550150", Some("+43015550150")),
+            // The (0) is dropped after any country code (since M9).
+            ("+43 (0)1 5550150", Some("+4315550150")),
+            ("0043 (0)1 5550150", Some("+4315550150")),
+            ("+1 (0)212 5550150", Some("+12125550150")),
+            ("+353(0)1 5550150", Some("+35315550150")),
+            // Not right after a country code of 1-3 digits: only the parentheses go.
+            ("+4930 (0)5550150", Some("+493005550150")),
+            ("+(0)30 555", None),
             ("+0 30", None),
             ("0049 030 555", Some("+49030555")),
             ("0", Some("0")),
@@ -167,6 +189,15 @@ mod tests {
         assert_eq!(
             match_key("+49 30 5550123", "43").as_deref(),
             Some("+49305550123")
+        );
+    }
+
+    /// M9 acceptance: a foreign number written with "(0)" matches the call.
+    #[test]
+    fn foreign_trunk_prefix_matches_call() {
+        assert_eq!(
+            match_key("+43 (0)1 234", "49"),
+            match_key("0043 1 234", "49")
         );
     }
 
