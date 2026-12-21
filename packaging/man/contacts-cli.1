@@ -15,9 +15,23 @@ Import .vcf files ("\-" reads standard input).
 .TP
 .B export
 Export contacts as one .vcf file (all of them unless \fB\-\-uid\fR is given).
+\fB\-\-list\fR \fILIST\fR exports the contacts of a list and the list itself, so
+importing the file elsewhere rebuilds the list; \fB\-\-with\-lists\fR adds every
+list to a full export.
 .TP
 .B list
 List all contacts: UID, name and first phone number.
+\fB\-\-in\fR \fILIST\fR lists only the contacts of a list.
+.TP
+.B lists
+Show the lists: UID, name and number of contacts.
+.TP
+.B lists create \fINAME\fR | rename \fILIST NAME\fR | delete \fILIST\fR
+Create, rename or delete a list. Deleting a list keeps its contacts.
+.TP
+.B lists add \fILIST UID\fR... | remove \fILIST UID\fR...
+Add contacts to a list or remove them from it.
+A \fILIST\fR is its name (case\-insensitive) or its UID.
 .TP
 .B lookup \fINUMBER\fR
 Print the name for a phone number; exit status 1 if it is unknown.
@@ -37,6 +51,9 @@ Use the contacts folder \fIDIR\fR instead of \fI~/.local/share/contacts\fR
 contacts\-cli import ~/Downloads/Contacts.vcf
 contacts\-cli lookup "030 555\-0123"
 contacts\-cli export \-\-v3 \-o contacts.vcf
+contacts\-cli lists create Familie
+contacts\-cli lists add Familie 5E1A1B2C\-0001\-4D3E\-9F00\-AAAAAAAA0001
+contacts\-cli list \-\-in Familie
 .fi
 .SH SEE ALSO
 .BR contacts (1),

@@ -2,18 +2,52 @@
 
 use std::fmt::Write as _;
 
-use contacts_core::{Address, Config, Contact, ImportReport, Kind, Labeled, PartialDate};
+use contacts_core::{Address, Config, Contact, Group, ImportReport, Kind, Labeled, PartialDate};
 use serde::Serialize;
 
-/// `added 3, replaced 1, skipped 0, failed 0`.
+/// `added 3, replaced 1, skipped 0, failed 0`, plus `, lists 2` when the file
+/// had lists.
 pub fn report_line(report: &ImportReport) -> String {
-    format!(
+    let mut line = format!(
         "added {}, replaced {}, skipped {}, failed {}",
         report.added.len(),
         report.replaced.len(),
         report.skipped.len(),
         report.failed.len()
+    );
+    if !report.lists.is_empty() {
+        line.push_str(&format!(", lists {}", report.lists.len()));
+    }
+    line
+}
+
+/// One line of `lists`: `uid<TAB>name<TAB>number of contacts`.
+pub fn list_of_lists_line(group: &Group) -> String {
+    format!(
+        "{}\t{}\t{}",
+        one_line(&group.uid),
+        one_line(&group.name),
+        group.members.len()
     )
+}
+
+/// A list in `lists --json` output.
+#[derive(Debug, Serialize)]
+pub struct JsonList {
+    uid: String,
+    name: String,
+    members: Vec<String>,
+}
+
+impl JsonList {
+    /// The JSON form of a list.
+    pub fn new(group: &Group) -> Self {
+        JsonList {
+            uid: group.uid.clone(),
+            name: group.name.clone(),
+            members: group.members.clone(),
+        }
+    }
 }
 
 /// One line of `list`/`search`: `uid<TAB>display name<TAB>first phone`.
