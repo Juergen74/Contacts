@@ -63,16 +63,3 @@ jobs:
             || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" \
                  --notes "See CHANGELOG.md."
           gh release upload "$GITHUB_REF_NAME" dist/contacts-linux_*_amd64.deb --clobber
-
-  # Puts the new .deb into the APT repository on GitHub Pages.
-  apt:
-    name: APT repository
-    needs: deb
-    if: startsWith(github.ref, 'refs/tags/v')
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
-    uses: ./.github/workflows/apt-repository.yml
-    secrets:
-      APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
