@@ -2,14 +2,15 @@ name: APT repository
 
 # Publishes the signed APT repository (packaging/apt/build-repo.sh) to GitHub Pages at
 # https://juergen74.github.io/Contacts/ with every contacts-linux .deb attached to a
-# GitHub release. Called by the Release workflow after a v* tag; can also be started
-# by hand (Actions > APT repository > Run workflow) to publish again.
+# GitHub release. Runs when the Release workflow has finished for a v* tag; can also be
+# started by hand (Actions > APT repository > Run workflow, branch main) to publish
+# again. It runs on main, not on the tag, because the github-pages environment only
+# lets main deploy.
 # Setup: docs/APT_REPOSITORY.md (secret APT_SIGNING_KEY, Pages source "GitHub Actions").
 on:
-  workflow_call:
-    secrets:
-      APT_SIGNING_KEY:
-        required: true
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -24,6 +25,11 @@ concurrency:
 jobs:
   publish:
     name: Build and publish
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       startsWith(github.event.workflow_run.head_branch, 'v'))
     runs-on: ubuntu-24.04
     environment:
       name: github-pages
