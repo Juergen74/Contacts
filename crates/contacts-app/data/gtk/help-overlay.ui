@@ -18,6 +18,12 @@
             </child>
             <child>
               <object class="GtkShortcutsShortcut">
+                <property name="title" translatable="yes">New list</property>
+                <property name="accelerator">&lt;Control&gt;&lt;Shift&gt;n</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkShortcutsShortcut">
                 <property name="title" translatable="yes">Edit contact / done editing</property>
                 <property name="accelerator">&lt;Control&gt;l</property>
               </object>

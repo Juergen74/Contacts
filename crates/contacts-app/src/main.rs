@@ -6,6 +6,7 @@ mod card_view;
 mod contact_object;
 mod dnd;
 mod edit_view;
+mod lists;
 mod prefs;
 mod smoke;
 mod state;
@@ -93,6 +94,7 @@ fn main() -> glib::ExitCode {
     app.connect_startup(|app| {
         app.set_accels_for_action("win.search", &["<Control>f"]);
         app.set_accels_for_action("win.new", &["<Control>n"]);
+        app.set_accels_for_action("win.new-list", &["<Control><Shift>n"]);
         app.set_accels_for_action("win.edit", &["<Control>l"]);
         app.set_accels_for_action("win.cancel", &["Escape"]);
         app.set_accels_for_action("win.import", &["<Control>i"]);

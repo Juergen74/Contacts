@@ -5,16 +5,19 @@ use crate::card_view;
 use crate::contact_object::ContactObject;
 use crate::dnd;
 use crate::edit_view::Editor;
+use crate::lists::ListRow;
 use crate::prefs;
 use crate::state::WindowState;
-use crate::transfer::{self, ImportFile};
+use crate::transfer::{self, ImportFile, NewList};
 use adw::prelude::*;
 use adw::subclass::prelude::*;
-use contacts_core::{Config, Contact, ContactDraft, OnConflict, Paths, Query, Store, Trashed};
+use contacts_core::{
+    Config, Contact, ContactDraft, Group, OnConflict, Paths, Query, Store, Trashed,
+};
 use gettextrs::{gettext, ngettext};
 use gtk::{gdk, gio, glib};
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -61,6 +64,10 @@ mod imp {
         #[template_child]
         pub multi_delete_button: TemplateChild<gtk::Button>,
         #[template_child]
+        pub multi_remove_button: TemplateChild<gtk::Button>,
+        #[template_child]
+        pub empty_list_page: TemplateChild<adw::StatusPage>,
+        #[template_child]
         pub card_scroller: TemplateChild<gtk::ScrolledWindow>,
         #[template_child]
         pub card_box: TemplateChild<gtk::Box>,
@@ -90,6 +97,12 @@ mod imp {
         pub last_delete: RefCell<Option<DeleteBatch>>,
         pub store_failed: Cell<bool>,
         pub monitor: RefCell<Option<gio::FileMonitor>>,
+        /// Watches the folder that holds the store, to notice the store folder
+        /// being replaced (restored from a backup, synced, moved back).
+        pub parent_monitor: RefCell<Option<gio::FileMonitor>>,
+        /// Set when the store folder itself was replaced: the next reload watches
+        /// the new folder.
+        pub rewatch: Cell<bool>,
         pub reload_source: RefCell<Option<glib::SourceId>>,
         /// Set while the selection changes without a user click, so narrow layouts
         /// don't jump to the card.
@@ -107,6 +120,29 @@ mod imp {
         /// Whether the lists sidebar should show when the window is wide enough
         /// (F9 or the header bar button). A narrow window overlays it on demand.
         pub sidebar_wanted: Cell<bool>,
+
+        // ----- Lists (M12) -----
+        /// The lists from the last load, sorted by name.
+        pub groups: RefCell<Vec<Group>>,
+        /// The sidebar rows of the lists, in `groups` order.
+        pub list_rows: RefCell<Vec<ListRow>>,
+        /// The UID of the list shown (None: All Contacts).
+        pub current_list: RefCell<Option<String>>,
+        /// The members of the list shown, for the contact list's filter.
+        pub list_members: Rc<RefCell<Option<HashSet<String>>>>,
+        /// The list whose name is being edited in the sidebar.
+        pub renaming: RefCell<Option<String>>,
+        /// The UIDs of the contacts being dragged from this window.
+        pub dragging: RefCell<Vec<String>>,
+        /// Set while the sidebar rows are rebuilt, so the row selection is ignored.
+        pub syncing_lists: Cell<bool>,
+        /// The list a new contact goes into when it is saved (the list shown when
+        /// "New Contact" was started).
+        pub new_in_list: RefCell<Option<String>>,
+        /// The open import dialog: the dialog, "Add to a New List" and the name
+        /// (for the smoke test).
+        pub import_dialog:
+            RefCell<Option<(adw::AlertDialog, adw::SwitchRow, Option<adw::EntryRow>)>>,
     }
 
     #[glib::object_subclass]
@@ -147,6 +183,39 @@ mod imp {
             klass.install_action("win.delete", None, |window, _, _| {
                 window.confirm_delete();
             });
+            klass.install_action("win.delete-key", None, |window, _, _| {
+                window.delete_key();
+            });
+            klass.install_action("win.new-list", None, |window, _, _| {
+                window.new_list();
+            });
+            klass.install_action("win.new-list-from-selection", None, |window, _, _| {
+                window.new_list_from_selection();
+            });
+            klass.install_action("win.remove-from-list", None, |window, _, _| {
+                window.remove_selected_from_list();
+            });
+            let string = Some(glib::VariantTy::STRING);
+            klass.install_action("win.rename-list", string, |window, _, uid| {
+                if let Some(uid) = uid.and_then(|v| v.get::<String>()) {
+                    window.begin_rename(&uid);
+                }
+            });
+            klass.install_action("win.delete-list", string, |window, _, uid| {
+                if let Some(uid) = uid.and_then(|v| v.get::<String>()) {
+                    window.confirm_delete_list(&uid);
+                }
+            });
+            klass.install_action("win.export-list", string, |window, _, uid| {
+                if let Some(uid) = uid.and_then(|v| v.get::<String>()) {
+                    window.export_list(&uid);
+                }
+            });
+            klass.install_action("win.add-to-list", string, |window, _, uid| {
+                if let Some(uid) = uid.and_then(|v| v.get::<String>()) {
+                    window.add_selected_to_list(&uid);
+                }
+            });
             klass.install_action("win.delete-editing", None, |window, _, _| {
                 window.confirm_delete_editing();
             });
@@ -183,6 +252,7 @@ mod imp {
             self.parent_constructed();
             self.obj().setup_list();
             self.obj().setup_sidebar();
+            self.obj().setup_lists();
             self.obj().setup_delete_key();
             self.obj().setup_escape();
             self.obj().setup_drop_target();
@@ -200,6 +270,9 @@ mod imp {
                 return glib::Propagation::Stop;
             }
             window.save_window_state();
+            // Deleted contacts that weren't undone go to the desktop's trash now
+            // (Undo ends with the window).
+            window.empty_store_trash();
             self.parent_close_request()
         }
     }
@@ -246,7 +319,7 @@ impl ContactsWindow {
         window
     }
 
-    fn contacts(&self) -> gio::ListStore {
+    pub(crate) fn contacts(&self) -> gio::ListStore {
         self.imp()
             .contacts
             .borrow()
@@ -291,14 +364,14 @@ impl ContactsWindow {
     }
 
     /// Closes the sidebar when it overlays the list on a narrow window.
-    fn hide_overlay_sidebar(&self) {
+    pub(crate) fn hide_overlay_sidebar(&self) {
         let split = &self.imp().outer_split;
         if split.is_collapsed() {
             split.set_show_sidebar(false);
         }
     }
 
-    fn selection(&self) -> Option<gtk::MultiSelection> {
+    pub(crate) fn selection(&self) -> Option<gtk::MultiSelection> {
         self.imp().selection.borrow().clone()
     }
 
@@ -330,15 +403,22 @@ impl ContactsWindow {
         sorted.set_section_sorter(Some(&section_sorter));
 
         let query = imp.query.clone();
+        let members = imp.list_members.clone();
         let filter = gtk::CustomFilter::new(move |object| {
+            let Some(contact) = object.downcast_ref::<ContactObject>() else {
+                return false;
+            };
+            // Inside a list only its members show.
+            if let Some(members) = members.borrow().as_ref() {
+                if !members.contains(&contact.uid()) {
+                    return false;
+                }
+            }
             let query = query.borrow();
             let Some(query) = query.as_ref() else {
                 return true;
             };
-            query.is_empty()
-                || object
-                    .downcast_ref::<ContactObject>()
-                    .is_some_and(|c| c.with_contact(|contact| query.matches(contact)))
+            query.is_empty() || contact.with_contact(|contact| query.matches(contact))
         });
         let filtered = gtk::FilterListModel::new(Some(sorted), Some(filter.clone()));
 
@@ -382,13 +462,6 @@ impl ContactsWindow {
             #[weak(rename_to = window)]
             self,
             move |_| window.select_position(0, true)
-        ));
-
-        imp.groups_list.select_row(Some(&*imp.all_contacts_row));
-        imp.groups_list.connect_row_activated(glib::clone!(
-            #[weak(rename_to = window)]
-            self,
-            move |_, _| window.hide_overlay_sidebar()
         ));
 
         // Going back to the list on a narrow window: forget the selection so that
@@ -444,7 +517,10 @@ impl ContactsWindow {
         }
     }
 
+    /// Watches the store folder for changes, and its parent folder for the store
+    /// folder being replaced (then the new folder is watched and loaded).
     fn watch_store(&self, dir: &std::path::Path) {
+        let imp = self.imp();
         let file = gio::File::for_path(dir);
         match file.monitor_directory(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE) {
             Ok(monitor) => {
@@ -453,9 +529,40 @@ impl ContactsWindow {
                     self,
                     move |_, _, _, _| window.schedule_reload()
                 ));
-                self.imp().monitor.replace(Some(monitor));
+                imp.monitor.replace(Some(monitor));
             }
-            Err(err) => tracing::warn!("cannot watch {}: {err}", dir.display()),
+            Err(err) => {
+                imp.monitor.replace(None);
+                tracing::warn!("cannot watch {}: {err}", dir.display());
+            }
+        }
+        if imp.parent_monitor.borrow().is_some() {
+            return;
+        }
+        let (Some(parent), Some(name)) = (dir.parent(), dir.file_name()) else {
+            return;
+        };
+        let name = name.to_owned();
+        let parent = gio::File::for_path(parent);
+        match parent.monitor_directory(gio::FileMonitorFlags::WATCH_MOVES, gio::Cancellable::NONE) {
+            Ok(monitor) => {
+                monitor.connect_changed(glib::clone!(
+                    #[weak(rename_to = window)]
+                    self,
+                    move |_, file, other, _| {
+                        let is_store = |f: Option<&gio::File>| {
+                            f.and_then(gio::File::basename)
+                                .is_some_and(|b| b.as_os_str() == name.as_os_str())
+                        };
+                        if is_store(Some(file)) || is_store(other) {
+                            window.imp().rewatch.set(true);
+                            window.schedule_reload();
+                        }
+                    }
+                ));
+                imp.parent_monitor.replace(Some(monitor));
+            }
+            Err(err) => tracing::warn!("cannot watch {}: {err}", parent.uri()),
         }
     }
 
@@ -471,6 +578,7 @@ impl ContactsWindow {
                 self,
                 move || {
                     window.imp().reload_source.replace(None);
+                    window.rewatch_if_replaced();
                     window.reload();
                 }
             ),
@@ -478,8 +586,26 @@ impl ContactsWindow {
         imp.reload_source.replace(Some(source));
     }
 
+    /// After the store folder was replaced: watches the new folder (once it
+    /// exists; until then the contacts shown stay).
+    fn rewatch_if_replaced(&self) {
+        let imp = self.imp();
+        if !imp.rewatch.get() {
+            return;
+        }
+        let Some(dir) = imp.paths.borrow().as_ref().map(|p| p.store.clone()) else {
+            return;
+        };
+        if !dir.is_dir() {
+            return;
+        }
+        imp.rewatch.set(false);
+        tracing::info!("the contacts folder was replaced; loading it again");
+        self.watch_store(&dir);
+    }
+
     /// Reloads every contact from the store and updates the list in place, keeping the
-    /// selection.
+    /// selection. While the store folder is missing (being replaced), nothing changes.
     pub fn reload(&self) {
         let imp = self.imp();
         let loaded = {
@@ -487,16 +613,20 @@ impl ContactsWindow {
             let Some(store) = store.as_mut() else {
                 return;
             };
-            let (contacts, errors) = store.load_all();
-            for error in &errors {
-                tracing::warn!("{error}");
+            if !store.dir().is_dir() {
+                tracing::info!("the contacts folder is missing; keeping the contacts shown");
+                return;
             }
-            contacts
+            store.load()
         };
+        for error in &loaded.errors {
+            tracing::warn!("{error}");
+        }
         let selected = self.selected_uids();
         let config = imp.config.borrow().clone();
-        let changed = update_list_store(&self.contacts(), loaded, &config);
-        if !changed {
+        let changed = update_list_store(&self.contacts(), loaded.contacts, &config);
+        let lists_changed = self.update_lists(loaded.groups);
+        if !changed && !lists_changed {
             return;
         }
         tracing::debug!("contacts changed, {} loaded", self.contacts().n_items());
@@ -514,7 +644,7 @@ impl ContactsWindow {
 
     /// Selects `uids` again after the list changed; if none is left, the first
     /// contact on a wide window, nothing on a narrow one.
-    fn restore_selection(&self, uids: &[String]) {
+    pub(crate) fn restore_selection(&self, uids: &[String]) {
         let imp = self.imp();
         let selected = match uids {
             [] => false,
@@ -575,7 +705,7 @@ impl ContactsWindow {
         imp.search_entry.grab_focus();
     }
 
-    fn update_list_stack(&self) {
+    pub(crate) fn update_list_stack(&self) {
         let imp = self.imp();
         let total = self.contacts().n_items();
         let shown = imp
@@ -587,6 +717,8 @@ impl ContactsWindow {
             "error"
         } else if total == 0 {
             "empty"
+        } else if shown == 0 && self.current_list_is_empty() {
+            "empty-list"
         } else if shown == 0 {
             "no-results"
         } else {
@@ -615,7 +747,7 @@ impl ContactsWindow {
     }
 
     /// The selected list items, in list order.
-    fn selected_items(&self) -> Vec<ContactObject> {
+    pub(crate) fn selected_items(&self) -> Vec<ContactObject> {
         let Some(selection) = self.selection() else {
             return Vec::new();
         };
@@ -634,13 +766,13 @@ impl ContactsWindow {
             .collect()
     }
 
-    fn selected_count(&self) -> u64 {
+    pub(crate) fn selected_count(&self) -> u64 {
         self.selection().map_or(0, |s| s.selection().size())
     }
 
     /// Shows the card of the selected contact; with `force`, rebuilds it even if the
     /// same contact is already shown.
-    fn show_selected_card(&self, force: bool) {
+    pub(crate) fn show_selected_card(&self, force: bool) {
         let imp = self.imp();
         if self.is_editing() {
             // The edit form stays until Done or Cancel.
@@ -690,14 +822,14 @@ impl ContactsWindow {
         self.selected_item().map(|c| c.uid())
     }
 
-    fn with_suppressed_nav(&self, navigate: bool, f: impl FnOnce()) {
+    pub(crate) fn with_suppressed_nav(&self, navigate: bool, f: impl FnOnce()) {
         let imp = self.imp();
         let old = imp.suppress_nav.replace(!navigate);
         f();
         imp.suppress_nav.set(old);
     }
 
-    fn select_none(&self) {
+    pub(crate) fn select_none(&self) {
         if let Some(selection) = self.selection() {
             self.with_suppressed_nav(false, || {
                 selection.unselect_all();
@@ -723,7 +855,7 @@ impl ContactsWindow {
     }
 
     /// Selects the contact with `uid` if it is in the visible list.
-    fn select_uid(&self, uid: &str, navigate: bool) -> bool {
+    pub(crate) fn select_uid(&self, uid: &str, navigate: bool) -> bool {
         let Some(selection) = self.selection() else {
             return false;
         };
@@ -751,7 +883,7 @@ impl ContactsWindow {
 
     /// Selects every contact in `uids` that is in the visible list (without
     /// navigating). Returns whether any was found.
-    fn select_uids(&self, uids: &[String]) -> bool {
+    pub(crate) fn select_uids(&self, uids: &[String]) -> bool {
         let Some(selection) = self.selection() else {
             return false;
         };
@@ -791,6 +923,11 @@ impl ContactsWindow {
         if exists {
             self.imp().search_entry.set_text("");
             self.set_search("");
+            if self.select_uid(uid, true) {
+                return true;
+            }
+            // Not in the list shown: go to All Contacts.
+            self.select_list(None);
             return self.select_uid(uid, true);
         }
         false
@@ -799,6 +936,11 @@ impl ContactsWindow {
     /// The number of contacts loaded.
     pub fn contact_count(&self) -> u32 {
         self.contacts().n_items()
+    }
+
+    /// The number of contacts in the visible list (search and list applied).
+    pub fn visible_count(&self) -> u32 {
+        self.selection().map_or(0, |s| s.n_items())
     }
 
     /// Whether a contact card (not the placeholder) is shown.
@@ -854,7 +996,7 @@ impl ContactsWindow {
     }
 
     /// Enables the actions that fit the current state.
-    fn update_actions(&self) {
+    pub(crate) fn update_actions(&self) {
         let imp = self.imp();
         let editing = self.is_editing();
         let store_open = imp.store.borrow().is_some();
@@ -863,6 +1005,26 @@ impl ContactsWindow {
         self.action_set_enabled("win.edit", store_open && (editing || selected));
         let any_selected = self.selected_count() > 0;
         self.action_set_enabled("win.delete", store_open && any_selected && !editing);
+        self.action_set_enabled("win.delete-key", store_open && any_selected && !editing);
+        let in_list = imp.current_list.borrow().is_some();
+        self.action_set_enabled(
+            "win.remove-from-list",
+            store_open && in_list && any_selected && !editing,
+        );
+        imp.multi_remove_button.set_visible(in_list);
+        for action in [
+            "win.new-list",
+            "win.rename-list",
+            "win.delete-list",
+            "win.export-list",
+        ] {
+            self.action_set_enabled(action, store_open && !editing);
+        }
+        self.action_set_enabled("win.add-to-list", store_open && any_selected && !editing);
+        self.action_set_enabled(
+            "win.new-list-from-selection",
+            store_open && any_selected && !editing,
+        );
         let editing_saved = imp.editor.borrow().as_ref().is_some_and(|e| !e.is_new());
         self.action_set_enabled("win.delete-editing", store_open && editing_saved);
         let has_contacts = self.contacts().n_items() > 0;
@@ -910,7 +1072,7 @@ impl ContactsWindow {
             let controller = gtk::ShortcutController::new();
             controller.add_shortcut(gtk::Shortcut::new(
                 gtk::ShortcutTrigger::parse_string("Delete|KP_Delete"),
-                Some(gtk::NamedAction::new("win.delete")),
+                Some(gtk::NamedAction::new("win.delete-key")),
             ));
             widget.add_controller(controller);
         }
@@ -933,6 +1095,8 @@ impl ContactsWindow {
         if self.is_editing() || self.imp().store.borrow().is_none() {
             return;
         }
+        let list = self.imp().current_list.borrow().clone();
+        self.imp().new_in_list.replace(list);
         self.enter_edit(ContactDraft::new_contact(contacts_core::new_uid()));
     }
 
@@ -980,6 +1144,7 @@ impl ContactsWindow {
     fn leave_edit(&self) {
         let imp = self.imp();
         imp.editor.replace(None);
+        imp.new_in_list.replace(None);
         imp.list_page.set_sensitive(true);
         imp.groups_list.set_sensitive(true);
         imp.card_page.set_can_pop(true);
@@ -1020,6 +1185,12 @@ impl ContactsWindow {
             return false;
         }
         tracing::info!("saved contact {}", contact.uid);
+        if draft.is_new() {
+            // Like the Mac: a new contact made inside a list goes into it.
+            if let Some(list) = imp.new_in_list.take() {
+                self.add_to_list_quietly(&list, std::slice::from_ref(&contact.uid));
+            }
+        }
         imp.editor.replace(None);
         self.reload();
         self.show_contact(&contact.uid);
@@ -1495,7 +1666,8 @@ impl ContactsWindow {
         self.start_import(read, failed);
     }
 
-    /// Imports `files`, first asking what to do with contacts that already exist.
+    /// Imports `files` after asking: "Import N Contacts?", with the option to put
+    /// them into a new list and, if some exist already, what to do with those.
     /// `failed` lists files that could not be read.
     pub fn start_import(&self, files: Vec<ImportFile>, failed: Vec<String>) {
         if self.is_editing() {
@@ -1508,68 +1680,160 @@ impl ContactsWindow {
             };
             transfer::count_conflicts(store, &files)
         };
-        if conflicts == 0 {
-            self.import_now(&files, OnConflict::Replace, failed);
+        let count = transfer::count_contacts(&files);
+        if count == 0 {
+            // Nothing to ask about: report the failures (or import lists only).
+            self.import_now(&files, OnConflict::Replace, &NewList::None, failed);
             return;
         }
-        let n = u32::try_from(conflicts).unwrap_or(u32::MAX);
-        let body = ngettext(
-            "One of the imported contacts is already in Contacts. Replace it with the imported version?",
-            "{} of the imported contacts are already in Contacts. Replace them with the imported versions?",
-            n,
-        )
-        .replace("{}", &conflicts.to_string());
-        let dialog = adw::AlertDialog::new(Some(&gettext("Contacts Already Exist")), Some(&body));
-        dialog.add_responses(&[
-            ("cancel", &gettext("Cancel")),
-            ("keep-both", &gettext("Keep Both")),
-            ("skip", &gettext("Skip")),
-            ("replace", &gettext("Replace")),
-        ]);
-        dialog.set_response_appearance("replace", adw::ResponseAppearance::Suggested);
-        dialog.set_default_response(Some("replace"));
+        let n = u32::try_from(count).unwrap_or(u32::MAX);
+        // Translators: {} is a number of contacts.
+        let heading = ngettext("Import {} Contact?", "Import {} Contacts?", n)
+            .replace("{}", &count.to_string());
+        let body = (conflicts > 0).then(|| {
+            let c = u32::try_from(conflicts).unwrap_or(u32::MAX);
+            ngettext(
+                "One of the imported contacts is already in Contacts. Replace it with the imported version?",
+                "{} of the imported contacts are already in Contacts. Replace them with the imported versions?",
+                c,
+            )
+            .replace("{}", &conflicts.to_string())
+        });
+        let dialog = adw::AlertDialog::new(Some(&heading), body.as_deref());
+
+        let switch = adw::SwitchRow::new();
+        switch.set_title(&gettext("Add to a New List"));
+        let list = gtk::ListBox::new();
+        list.set_selection_mode(gtk::SelectionMode::None);
+        list.add_css_class("boxed-list");
+        list.append(&switch);
+        let name_row = match files.as_slice() {
+            [file] => {
+                let row = adw::EntryRow::new();
+                row.set_title(&gettext("List Name"));
+                row.set_text(&transfer::list_name_for_file(&file.name));
+                switch
+                    .bind_property("active", &row, "sensitive")
+                    .sync_create()
+                    .build();
+                list.append(&row);
+                Some(row)
+            }
+            _ => {
+                switch.set_subtitle(&gettext("One list per file, named after the file"));
+                None
+            }
+        };
+        dialog.set_extra_child(Some(&list));
+
+        if conflicts > 0 {
+            dialog.add_responses(&[
+                ("cancel", &gettext("Cancel")),
+                ("keep-both", &gettext("Keep Both")),
+                ("skip", &gettext("Skip")),
+                ("replace", &gettext("Replace")),
+            ]);
+            dialog.set_response_appearance("replace", adw::ResponseAppearance::Suggested);
+            dialog.set_default_response(Some("replace"));
+        } else {
+            dialog.add_responses(&[
+                ("cancel", &gettext("Cancel")),
+                ("import", &gettext("Import")),
+            ]);
+            dialog.set_response_appearance("import", adw::ResponseAppearance::Suggested);
+            dialog.set_default_response(Some("import"));
+        }
         dialog.set_close_response("cancel");
         dialog.connect_response(
             None,
             glib::clone!(
                 #[weak(rename_to = window)]
                 self,
+                #[weak]
+                switch,
+                #[strong]
+                name_row,
                 move |_, response| {
+                    window.imp().import_dialog.replace(None);
                     let on_conflict = match response {
-                        "replace" => OnConflict::Replace,
+                        "replace" | "import" => OnConflict::Replace,
                         "skip" => OnConflict::Skip,
                         "keep-both" => OnConflict::KeepBoth,
                         _ => return,
                     };
-                    window.import_now(&files, on_conflict, failed.clone());
+                    let new_list = if !switch.is_active() {
+                        NewList::None
+                    } else if let Some(row) = &name_row {
+                        let name = row.text().trim().to_owned();
+                        if name.is_empty() {
+                            NewList::Named(gettext("Imported Contacts"))
+                        } else {
+                            NewList::Named(name)
+                        }
+                    } else {
+                        NewList::PerFile
+                    };
+                    window.import_now(&files, on_conflict, &new_list, failed.clone());
                 }
             ),
         );
+        self.imp()
+            .import_dialog
+            .replace(Some((dialog.clone(), switch, name_row)));
         dialog.present(Some(self));
     }
 
-    /// Imports without asking, reloads, selects the first imported contact and shows
-    /// the report as a toast.
-    pub fn import_now(&self, files: &[ImportFile], on_conflict: OnConflict, failed: Vec<String>) {
+    /// Answers the open import dialog as if clicked: `list` turns on "Add to a New
+    /// List" with that name (for the smoke test). Returns false if none is open.
+    pub fn answer_import_dialog(&self, response: &str, list: Option<&str>) -> bool {
+        let Some((dialog, switch, name_row)) = self.imp().import_dialog.borrow().clone() else {
+            return false;
+        };
+        if let Some(name) = list {
+            switch.set_active(true);
+            if let Some(row) = &name_row {
+                row.set_text(name);
+            }
+        }
+        dialog.emit_by_name::<()>("response", &[&response]);
+        dialog.force_close();
+        true
+    }
+
+    /// Imports without asking, reloads, selects the first imported contact (and the
+    /// new list, if one was made) and shows the report as a toast.
+    pub fn import_now(
+        &self,
+        files: &[ImportFile],
+        on_conflict: OnConflict,
+        new_list: &NewList,
+        failed: Vec<String>,
+    ) {
         let mut report = {
             let mut store = self.imp().store.borrow_mut();
             let Some(store) = store.as_mut() else {
                 return;
             };
-            transfer::import_files(store, files, on_conflict)
+            transfer::import_files(store, files, on_conflict, new_list)
         };
         report.failed.extend(failed);
         tracing::info!(
-            "imported: {} added, {} replaced, {} skipped, {} failed",
+            "imported: {} added, {} replaced, {} skipped, {} failed, {} lists",
             report.added.len(),
             report.replaced.len(),
             report.skipped.len(),
-            report.failed.len()
+            report.failed.len(),
+            report.lists.len()
         );
         for failure in &report.failed {
             tracing::warn!("import failed: {failure}");
         }
         self.reload();
+        if *new_list != NewList::None {
+            if let Some(list) = report.lists.last() {
+                self.select_list(Some(list));
+            }
+        }
         if let Some(uid) = transfer::first_imported(&report) {
             self.show_contact(uid);
         }
@@ -1611,20 +1875,24 @@ impl ContactsWindow {
 
     /// The contacts and names to drag when the row of `uid` is dragged: the whole
     /// selection if that row is part of it, else only that contact.
-    fn drag_contacts(&self, uid: &str) -> (Vec<Contact>, Vec<String>) {
+    /// They are also remembered, so a drop on a list in the sidebar knows them.
+    pub(crate) fn drag_contacts(&self, uid: &str) -> (Vec<Contact>, Vec<String>) {
         let selected = self.selected_items();
         let items: Vec<ContactObject> = if selected.iter().any(|c| c.uid() == uid) {
             selected
         } else {
             self.find_item(uid).into_iter().collect()
         };
+        self.imp()
+            .dragging
+            .replace(items.iter().map(ContactObject::uid).collect());
         (
             items.iter().map(ContactObject::contact).collect(),
             items.iter().map(ContactObject::display_name).collect(),
         )
     }
 
-    fn find_item(&self, uid: &str) -> Option<ContactObject> {
+    pub(crate) fn find_item(&self, uid: &str) -> Option<ContactObject> {
         let contacts = self.contacts();
         (0..contacts.n_items())
             .filter_map(|i| contacts.item(i).and_downcast::<ContactObject>())
@@ -1639,7 +1907,7 @@ impl ContactsWindow {
     pub fn export_selected(&self) {
         let items = self.selected_items();
         if !items.is_empty() {
-            self.export_dialog(items);
+            self.export_dialog(items, None);
         }
     }
 
@@ -1658,7 +1926,7 @@ impl ContactsWindow {
             .filter_map(|i| sorted.item(i).and_downcast::<ContactObject>())
             .collect();
         if !items.is_empty() {
-            self.export_dialog(items);
+            self.export_dialog(items, None);
         }
     }
 
@@ -1671,16 +1939,22 @@ impl ContactsWindow {
                 .map(|c| c.contact())
                 .collect()
         };
-        self.write_export(file, &contacts, version);
+        self.write_export(file, &contacts, version, None);
     }
 
-    /// Asks for the format, then for the file, then writes it.
-    fn export_dialog(&self, items: Vec<ContactObject>) {
+    /// Asks for the format, then for the file, then writes it. With `group` (a list
+    /// exported from the sidebar), the dialog offers to add the list's own card.
+    pub(crate) fn export_dialog(&self, items: Vec<ContactObject>, group: Option<Group>) {
         if self.is_editing() {
             return;
         }
         let imp = self.imp();
         let dialog = adw::AlertDialog::new(Some(&transfer::export_heading(items.len())), None);
+        // A list's file is named after the list.
+        let name = group
+            .as_ref()
+            .map(|g| format!("{}.vcf", transfer::sanitize_file_stem(&g.name)))
+            .filter(|n| n != ".vcf");
         let formats: Vec<String> = transfer::EXPORT_FORMATS
             .iter()
             .map(|v| transfer::format_label(*v))
@@ -1694,6 +1968,14 @@ impl ContactsWindow {
         list.set_selection_mode(gtk::SelectionMode::None);
         list.add_css_class("boxed-list");
         list.append(&format_row);
+        let with_list = adw::SwitchRow::new();
+        with_list.set_title(&gettext("Include the List"));
+        with_list.set_subtitle(&gettext(
+            "Lets Contacts rebuild the list on import. Other apps may show it as an empty contact.",
+        ));
+        if group.is_some() {
+            list.append(&with_list);
+        }
         dialog.set_extra_child(Some(&list));
         dialog.add_responses(&[
             ("cancel", &gettext("Cancel")),
@@ -1709,6 +1991,8 @@ impl ContactsWindow {
                 self,
                 #[weak]
                 format_row,
+                #[weak]
+                with_list,
                 move |_, response| {
                     if response != "export" {
                         return;
@@ -1719,21 +2003,28 @@ impl ContactsWindow {
                         .get(index as usize)
                         .copied()
                         .unwrap_or(contacts_core::Version::V3);
-                    window.choose_export_file(&items, version);
+                    let group = group.clone().filter(|_| with_list.is_active());
+                    window.choose_export_file(&items, version, group, name.clone());
                 }
             ),
         );
         dialog.present(Some(self));
     }
 
-    fn choose_export_file(&self, items: &[ContactObject], version: contacts_core::Version) {
+    fn choose_export_file(
+        &self,
+        items: &[ContactObject],
+        version: contacts_core::Version,
+        group: Option<Group>,
+        file_name: Option<String>,
+    ) {
         let names: Vec<String> = items.iter().map(ContactObject::display_name).collect();
         let contacts: Vec<Contact> = items.iter().map(ContactObject::contact).collect();
         let dialog = gtk::FileDialog::builder()
             .title(gettext("Export Contacts"))
             .accept_label(gettext("Export"))
             .modal(true)
-            .initial_name(transfer::export_file_name(&names))
+            .initial_name(file_name.unwrap_or_else(|| transfer::export_file_name(&names)))
             .build();
         dialog.save(
             Some(self),
@@ -1742,7 +2033,7 @@ impl ContactsWindow {
                 #[weak(rename_to = window)]
                 self,
                 move |result| match result {
-                    Ok(file) => window.write_export(&file, &contacts, version),
+                    Ok(file) => window.write_export(&file, &contacts, version, group.as_ref()),
                     Err(err) => {
                         if !err.matches(gtk::DialogError::Dismissed) {
                             tracing::warn!("file dialog failed: {err}");
@@ -1753,14 +2044,19 @@ impl ContactsWindow {
         );
     }
 
-    /// Writes `contacts` to `file` and reports the result as a toast.
+    /// Writes `contacts` (and the card of `group`, if given) to `file` and reports
+    /// the result as a toast.
     pub fn write_export(
         &self,
         file: &gio::File,
         contacts: &[Contact],
         version: contacts_core::Version,
+        group: Option<&Group>,
     ) {
-        let text = contacts_core::export_contacts(contacts, version);
+        let mut text = contacts_core::export_contacts(contacts, version);
+        if let Some(group) = group {
+            text.push_str(&contacts_core::export_groups([group], version));
+        }
         let result = file.replace_contents(
             text.as_bytes(),
             None,
@@ -1875,7 +2171,7 @@ impl ContactsWindow {
         }
     }
 
-    fn toast(&self, text: &str) {
+    pub(crate) fn toast(&self, text: &str) {
         self.imp().toast_overlay.add_toast(adw::Toast::new(text));
     }
 
@@ -1971,6 +2267,16 @@ fn row_factory(window: &ContactsWindow) -> gtk::SignalListItemFactory {
         contact
             .chain_property::<ContactObject>("is-me")
             .bind(&me, "visible", gtk::Widget::NONE);
+
+        // Right-click: Add to List, Remove from List, Export, Delete.
+        let menu_item = item.downgrade();
+        crate::lists::add_contact_menu(&row, window.clone(), move || {
+            menu_item
+                .upgrade()
+                .and_then(|i| i.item())
+                .and_downcast::<ContactObject>()
+                .map(|c| c.uid())
+        });
 
         // Dragging a row gives a .vcf file (the whole selection if the row is in it).
         let weak_item = item.downgrade();

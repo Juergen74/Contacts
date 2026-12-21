@@ -10,6 +10,8 @@ the system language is German.
 - Imports the vCard export of Apple Contacts (photos, custom labels, birthdays without
   year, umlauts, …) and exports vCard 3.0 or 4.0 again.
 - Search, edit, photos, My Card, drag and drop, keyboard shortcuts (Ctrl+? lists them).
+- Lists (Apple's groups) in the sidebar: make one with "+" or Ctrl+Shift+N, drag
+  contacts onto it, right-click to rename, export or delete it.
 - `contacts-cli` for the terminal, and `contactsd`, a D-Bus service that tells call
   monitors who is calling.
 
@@ -39,6 +41,10 @@ sudo apt install ./contacts-linux_0.1.0_amd64.deb
 2. Copy the file to the Linux machine.
 3. In Contacts press **Ctrl+I** (or ☰ → Import…) and pick the file. Double-clicking a
    `.vcf` file in the file manager, or dropping it onto the window, works too.
+
+**Bringing a Mac list (group) over:** select the group on the Mac and export it the
+same way (the file holds only its contacts). When importing, turn on **Add to a New
+List**; the list is named after the file, and contacts you already have just join it.
 
 Importing the same export again replaces the contacts with the same UID, so updates
 made on the Mac win. Export goes the other way: ☰ → Export All… writes vCard 3.0,
