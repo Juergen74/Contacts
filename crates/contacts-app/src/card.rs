@@ -124,6 +124,16 @@ pub fn mailto_uri(email: &str) -> String {
     format!("mailto:{}", email.trim())
 }
 
+/// Does an email field hold a phone number instead (typed into the wrong field on
+/// the Mac)? Only digits, spaces and phone punctuation, no `@`, at least 3 digits.
+pub fn looks_like_phone(value: &str) -> bool {
+    let value = contacts_core::strip_tel_prefix(value.trim());
+    value.chars().filter(char::is_ascii_digit).count() >= 3
+        && value
+            .chars()
+            .all(|c| c.is_ascii_digit() || " +-()./*#".contains(c))
+}
+
 /// The URL to open for a URL field; adds `https://` when no scheme is given.
 pub fn web_uri(url: &str) -> String {
     let url = url.trim();
@@ -243,12 +253,20 @@ pub fn build_card(contact: &Contact, config: &Config) -> Card {
             .emails
             .iter()
             .filter(|e| !e.value.trim().is_empty())
-            .map(|e| CardRow {
-                label: label_text(&e.label),
-                value: e.value.trim().to_owned(),
-                action: RowAction::Open(mailto_uri(&e.value)),
-                button: Some(RowButton::new(RowButtonKind::Mail, mailto_uri(&e.value))),
-                copy_text: e.value.trim().to_owned(),
+            .map(|e| {
+                // A number in an email field gets a call button, not a mail button.
+                let (kind, uri) = if looks_like_phone(&e.value) {
+                    (RowButtonKind::Call, tel_uri(&e.value))
+                } else {
+                    (RowButtonKind::Mail, mailto_uri(&e.value))
+                };
+                CardRow {
+                    label: label_text(&e.label),
+                    value: e.value.trim().to_owned(),
+                    action: RowAction::Open(uri.clone()),
+                    button: Some(RowButton::new(kind, uri)),
+                    copy_text: e.value.trim().to_owned(),
+                }
             })
             .collect(),
     );
@@ -362,9 +380,12 @@ pub fn build_card(contact: &Contact, config: &Config) -> Card {
         call_uri: preferred(&contact.phones)
             .filter(|p| !p.trim().is_empty())
             .map(|p| tel_uri(p)),
-        mail_uri: preferred(&contact.emails)
-            .filter(|e| !e.trim().is_empty())
-            .map(|e| mailto_uri(e)),
+        mail_uri: contact
+            .emails
+            .iter()
+            .filter(|e| !e.value.trim().is_empty() && !looks_like_phone(&e.value))
+            .min_by_key(|e| !e.preferred)
+            .map(|e| mailto_uri(&e.value)),
         copy_text: copy_lines.join("\n"),
         sections,
         is_me: config.me_uid.as_deref() == Some(contact.uid.as_str()),
@@ -603,6 +624,40 @@ mod tests {
             day: 29,
         };
         assert_eq!(format_date(&leap), "February 29");
+    }
+
+    #[test]
+    fn phone_number_in_email_field_gets_call_button() {
+        let mut c = sample();
+        c.emails
+            .push(Labeled::new(Label::Home, "+39 012 345 678".to_owned()));
+        let card = build_card(&c, &Config::default());
+        let row = &card.sections[1].rows[1];
+        assert_eq!(
+            row.button,
+            Some(RowButton {
+                kind: RowButtonKind::Call,
+                uri: "tel:+39012345678".into()
+            })
+        );
+        assert_eq!(row.action, RowAction::Open("tel:+39012345678".into()));
+        // Real emails keep their mail button.
+        assert_eq!(
+            card.sections[1].rows[0].button.as_ref().map(|b| b.kind),
+            Some(RowButtonKind::Mail)
+        );
+        // The Mail quick button skips a number, even a preferred one.
+        let mut first = Labeled::new(Label::Home, "+39 012 345 678".to_owned());
+        first.preferred = true;
+        c.emails.insert(0, first);
+        assert_eq!(
+            build_card(&c, &Config::default()).mail_uri.as_deref(),
+            Some("mailto:j@example.org")
+        );
+        assert!(looks_like_phone("(030) 555-0100"));
+        assert!(!looks_like_phone("a@b.example"));
+        assert!(!looks_like_phone("12"));
+        assert!(!looks_like_phone("room 101"));
     }
 
     #[test]

@@ -29,6 +29,8 @@ Contact card:
 - A call button next to every phone number and a mail button next to every email
   address and an "Open in Browser" button next to every homepage, like "Show on
   Map" next to addresses. Fax numbers get no call button.
+- A phone number saved in an e-mail field (typed into the wrong line on the Mac)
+  gets a call button instead of a mail button.
 
 - **Contacts window** (GTK 4, libadwaita): list with sections and search, Apple-style
   contact card, editing with custom labels, photos and birthdays without year, new and
