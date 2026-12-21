@@ -11,8 +11,8 @@ Apple Contacts, written in Rust with GTK 4 and libadwaita. The window is in Germ
 - **Your contacts stay yours.** Every contact is a plain vCard file in
   `~/.local/share/contacts/`, readable by any other program and easy to back up.
 - **Comes over from the Mac.** Imports the vCard export of Apple Contacts (photos,
-  custom labels, birthdays without year, umlauts, …) and exports vCard 3.0 or 4.0
-  again.
+  custom labels, birthdays, also ones saved without a year, umlauts, …) and exports
+  vCard 3.0 or 4.0 again.
 - **Apple-style card.** Call, mail and copy buttons under the name; a call button
   next to every phone number, a mail button next to every email address, "Open in
   Browser" next to homepages and "Show on Map" next to addresses (OpenStreetMap or

@@ -14,8 +14,8 @@ The first stable release. (0.1.0 was a test build and was never published.)
 - Apple-style card: call, mail and copy buttons under the name; a call button next
   to every phone number (not fax numbers), a mail button next to every email
   address, "Open in Browser" next to homepages and "Show on Map" next to addresses.
-- Editing with custom labels, photos and birthdays without a year; "Delete Contact"
-  at the bottom of the edit form.
+- Editing with custom labels, photos and birthdays (with or without a year);
+  "Delete Contact" at the bottom of the edit form.
 - New contact, My Card, multi-selection, drag and drop (contacts out as .vcf, files
   in to import) and keyboard shortcuts (Ctrl+? lists them).
 - Lists (Apple's groups) in the sidebar: create, rename, delete and export them, drag
@@ -30,7 +30,7 @@ The first stable release. (0.1.0 was a test build and was never published.)
 ### Import and export
 
 - vCard 2.1, 3.0 and 4.0, including the export of Apple Contacts (photos, custom
-  labels, birthdays without year, groups).
+  labels, birthdays with or without a year, groups).
 - Importing a Mac group's export can put its contacts in a new list.
 - Opening a .vcf file in the file manager, or dropping it onto the window, imports it.
 
