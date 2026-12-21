@@ -47,6 +47,15 @@ install -D -m 644 "$data/icons/hicolor/scalable/apps/$app_id.svg" \
 install -D -m 644 "$data/io.github.juergen74.Contacts.service" \
     "$root/usr/share/dbus-1/services/io.github.juergen74.Contacts.service"
 install -D -m 644 "$data/contactsd.service" "$root/usr/lib/systemd/user/contactsd.service"
+# The APT repository (packaging/apt/, docs/APT_REPOSITORY.md): its public key, and
+# maintainer scripts that add it to apt's sources, so updates come through the Update
+# Manager. Left out until the key exists.
+# shellcheck source=apt/repo.conf
+. "$repo_dir/packaging/apt/repo.conf"
+apt_keyring="$repo_dir/packaging/apt/contacts-linux-archive-keyring.gpg"
+if [ -f "$apt_keyring" ]; then
+    install -D -m 644 "$apt_keyring" "$root$APT_KEYRING"
+fi
 while read -r lang; do
     [ -n "$lang" ] || continue
     install -d "$root/usr/share/locale/$lang/LC_MESSAGES"
@@ -105,6 +114,14 @@ Description: address book for the Linux desktop, modelled on Apple Contacts
  (contacts-cli) and a D-Bus service (contactsd) that tells call monitors such
  as FritzMonitor the name for a phone number. The service starts on first use.
 CONTROL
+if [ -f "$apt_keyring" ]; then
+    apt_line="deb [arch=$APT_ARCH signed-by=$APT_KEYRING] $APT_REPO_URL $APT_SUITE $APT_COMPONENT"
+    for script in postinst postrm; do
+        sed -e "s|@APT_LINE@|$apt_line|g" -e "s|@SOURCE_LIST@|$APT_SOURCE_LIST|g" \
+            "$repo_dir/packaging/apt/$script.in" > "$root/DEBIAN/$script"
+        chmod 755 "$root/DEBIAN/$script"
+    done
+fi
 (cd "$root" && find usr -type f | LC_ALL=C sort \
     | xargs md5sum > DEBIAN/md5sums)
 chmod 644 "$root/DEBIAN/control" "$root/DEBIAN/md5sums"

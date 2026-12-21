@@ -1,0 +1,64 @@
+name: APT repository
+
+# Publishes the signed APT repository (packaging/apt/build-repo.sh) to GitHub Pages at
+# https://juergen74.github.io/Contacts/ with every contacts-linux .deb attached to a
+# GitHub release. Called by the Release workflow after a v* tag; can also be started
+# by hand (Actions > APT repository > Run workflow) to publish again.
+# Setup: docs/APT_REPOSITORY.md (secret APT_SIGNING_KEY, Pages source "GitHub Actions").
+on:
+  workflow_call:
+    secrets:
+      APT_SIGNING_KEY:
+        required: true
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: apt-repository
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Build and publish
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Tools
+        run: sudo apt-get install -y apt-utils
+
+      - name: Download the .deb files of all releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p debs
+          gh release list --exclude-drafts --limit 100 --json tagName --jq '.[].tagName' \
+            | while read -r tag; do
+                gh release download "$tag" --pattern 'contacts-linux_*_amd64.deb' \
+                  --dir debs --skip-existing || echo "No .deb in $tag"
+              done
+          ls -l debs
+
+      - name: Test the repository with a throwaway key
+        run: packaging/apt/test-repo.sh debs/*.deb
+
+      - name: Build the signed repository
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: packaging/apt/build-repo.sh debs site
+
+      - uses: actions/configure-pages@v6
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+      - id: deploy
+        uses: actions/deploy-pages@v5

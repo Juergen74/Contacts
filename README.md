@@ -32,23 +32,27 @@ Apple Contacts, written in Rust with GTK 4 and libadwaita. The window is in Germ
 
 ## Install
 
-Download `contacts-linux_<version>_amd64.deb` from the
-[releases page](https://github.com/Juergen74/Contacts/releases) (or build it yourself,
-see [Build from source](#build-from-source)) and install it:
+Open <https://juergen74.github.io/Contacts/>, download
+`contacts-linux_latest_amd64.deb`, open it and click **Install Package**. Or in a
+terminal:
 
 ```sh
-sudo apt install ./contacts-linux_1.0.0_amd64.deb
+wget https://juergen74.github.io/Contacts/contacts-linux_latest_amd64.deb
+sudo apt install ./contacts-linux_latest_amd64.deb
 ```
 
 "Contacts" then appears in the menu under Office. If Linux Mint's Software Manager
 doesn't list it under "Installed applications" yet, choose **Refresh the list of
 packages** in its menu; it caches that list for up to a week.
 
-**Update:** install the newer .deb the same way; your contacts and settings are kept.
+**Update:** the package adds the Contacts APT repository (and its signing key), so
+new versions come through the Update Manager like any other update. Every .deb is
+also attached to its [release](https://github.com/Juergen74/Contacts/releases).
 
-**Remove:** `sudo apt remove contacts-linux`. Your contacts in
-`~/.local/share/contacts/` and your settings stay; delete those folders by hand if
-you want them gone (see [Where your data lives](#where-your-data-lives)).
+**Remove:** `sudo apt purge contacts-linux` removes the app and the repository entry
+(`sudo apt remove` keeps the entry). Your contacts in `~/.local/share/contacts/` and
+your settings stay; delete those folders by hand if you want them gone (see
+[Where your data lives](#where-your-data-lives)).
 
 ## Import your contacts from Apple Contacts
 
@@ -189,7 +193,8 @@ The original plan and the notes of each development milestone are in
 2. Set the version in `Cargo.toml`, `packaging/changelog`, `CHANGELOG.md` and the
    `<releases>` of `data/io.github.juergen74.Contacts.App.metainfo.xml`.
 3. Push a tag `v<version>`; the Release workflow builds, tests and attaches the .deb
-   to the GitHub release.
+   to the GitHub release, then publishes the APT repository with it (one-time setup:
+   [docs/APT_REPOSITORY.md](docs/APT_REPOSITORY.md)).
 
 ## License
 

@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contacts for Linux Mint and Ubuntu</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; color: #222; }
+  h1 { margin-bottom: .2rem; }
+  pre { background: #f2f2f2; padding: .8rem; overflow-x: auto; border-radius: 6px; }
+  .button { display: inline-block; background: #3584e4; color: #fff; padding: .6rem 1.1rem; border-radius: 6px; text-decoration: none; font-weight: 600; }
+  @media (prefers-color-scheme: dark) { body { background: #1e1e1e; color: #ddd; } pre { background: #2c2c2c; } a { color: #78aeed; } }
+</style>
+</head>
+<body>
+<h1>Contacts</h1>
+<p>An address book for the Linux desktop, modelled on Apple Contacts.
+For Linux Mint 22 and Ubuntu 24.04 or newer (64-bit). Current version: @VERSION@.</p>
+
+<h2>Install</h2>
+<p><a class="button" href="contacts-linux_latest_@ARCH@.deb">Download contacts-linux_latest_@ARCH@.deb</a></p>
+<p>Open the downloaded file and click <b>Install Package</b>. That also adds this
+repository, so new versions arrive through the Update Manager like any other update.</p>
+
+<p>Or in a terminal:</p>
+<pre>wget @URL@/contacts-linux_latest_@ARCH@.deb
+sudo apt install ./contacts-linux_latest_@ARCH@.deb</pre>
+
+<h2>Set up the repository by hand</h2>
+<pre>sudo wget -O @KEYRING@ @URL@/contacts-linux-archive-keyring.gpg
+echo "deb [arch=@ARCH@ signed-by=@KEYRING@] @URL@ @SUITE@ @COMPONENT@" \
+  | sudo tee @SOURCE_LIST@
+sudo apt update
+sudo apt install contacts-linux</pre>
+
+<h2>Remove</h2>
+<pre>sudo apt purge contacts-linux</pre>
+<p>Purging also removes the repository entry. Your contacts stay in
+<code>~/.local/share/contacts</code>.</p>
+
+<p><a href="https://github.com/Juergen74/Contacts">Source code and bug reports on GitHub</a></p>
+</body>
+</html>

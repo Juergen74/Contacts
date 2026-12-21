@@ -5,6 +5,8 @@ contacts-linux (1.0.0) noble; urgency=medium
     Contacts under Office.
   * Linux Mint's Software Manager shows the Contacts icon and a longer
     description for the package.
+  * Adds the Contacts APT repository to apt's sources, so new versions come
+    through the Update Manager. Purging the package removes the entry.
 
  -- Juergen74 <j.mueller6@gmx.net>  Mon, 21 Dec 2026 17:00:00 +0100
 

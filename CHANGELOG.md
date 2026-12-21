@@ -51,5 +51,8 @@ The first stable release. (0.1.0 was a test build and was never published.)
   container; a release workflow builds it and attaches it to the GitHub release.
 - Listed under Office in Linux Mint's Software Manager, with the Contacts icon and
   a description of the features.
+- Own APT repository at <https://juergen74.github.io/Contacts/>: installing the .deb
+  once adds it (with its signing key), so new versions come through the Update
+  Manager. `apt purge contacts-linux` removes the entry again.
 - Man pages for `contacts`, `contacts-cli` and `contactsd`.
 - MIT license.

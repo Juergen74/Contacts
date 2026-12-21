@@ -38,6 +38,18 @@ test -f /usr/share/man/man1/contacts.1.gz
 # Linux Mint's Software Manager: icon by package name, category by section.
 test -f /usr/share/pixmaps/contacts-linux.svg
 dpkg -s contacts-linux | grep -qx 'Section: office'
+# The APT repository: key and sources entry, once the key is in packaging/apt/.
+if [ -f /usr/share/keyrings/contacts-linux-archive-keyring.gpg ]; then
+    grep -q '^deb \[arch=amd64 signed-by=/usr/share/keyrings/contacts-linux-archive-keyring.gpg\] https://' \
+        /etc/apt/sources.list.d/contacts-linux.list
+    # A turned-off entry stays off on reinstall.
+    sed -i 's/^deb /# deb /' /etc/apt/sources.list.d/contacts-linux.list
+    quiet apt-get install -y --reinstall /tmp/package/*.deb
+    grep -q '^# deb ' /etc/apt/sources.list.d/contacts-linux.list
+    echo "APT repository entry: ok"
+else
+    echo "APT repository entry: no key in packaging/apt/ yet, skipped"
+fi
 contacts-cli --version
 contactsd --version
 
@@ -55,5 +67,10 @@ quiet locale-gen
 su tester -c "env LANG=de_DE.UTF-8 LANGUAGE= GSK_RENDERER=cairo GTK_A11Y=none \
     CONTACTS_SMOKE_EXPECT_TITLE=Kontakte xvfb-run -a contacts --smoke-test" 2>&1 \
     | grep 'smoke test'
+
+echo "== Purge"
+quiet apt-get purge -y contacts-linux
+test ! -e /etc/apt/sources.list.d/contacts-linux.list
+test ! -e /usr/bin/contacts
 
 echo "Install test passed"
