@@ -1,0 +1,14 @@
+#!/bin/sh
+# Adds the Contacts APT repository to apt's sources, so new versions come through the
+# Update Manager. Written only when the file is missing: a user who turned the
+# repository off in Software Sources (which comments the line out) keeps it off.
+set -e
+
+if [ "$1" = configure ] && [ ! -e "@SOURCE_LIST@" ] && [ -d "$(dirname "@SOURCE_LIST@")" ]; then
+    cat > "@SOURCE_LIST@" <<'LIST'
+# Contacts (https://github.com/Juergen74/Contacts), added by the contacts-linux
+# package. Removed again by "apt purge contacts-linux".
+@APT_LINE@
+LIST
+    chmod 644 "@SOURCE_LIST@"
+fi

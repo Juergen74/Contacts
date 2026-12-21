@@ -8,6 +8,8 @@ Package (Linux Mint Software Manager):
 
 - Listed under Office (package section `office`, was `gnome`).
 - Shows the Contacts icon and a longer description with the feature list.
+- Adds the Contacts APT repository (https://juergen74.github.io/Contacts/), so new
+  versions come through the Update Manager; `apt purge` removes it again.
 
 Since the first review (M9):
 

@@ -21,17 +21,19 @@ the system language is German.
 
 ## Install
 
-Get `contacts-linux_<version>_amd64.deb` from a
-[release](https://github.com/Juergen74/Contacts/releases) or from the artifact of the
-"Release" workflow run in the Actions tab (it comes zipped), or build it yourself (see
-below). Then:
+Open <https://juergen74.github.io/Contacts/>, download
+`contacts-linux_latest_amd64.deb`, open it and click **Install Package**. Or:
 
 ```sh
-sudo apt install ./contacts-linux_1.0.0_amd64.deb
+wget https://juergen74.github.io/Contacts/contacts-linux_latest_amd64.deb
+sudo apt install ./contacts-linux_latest_amd64.deb
 ```
 
-"Contacts" then appears in the menu under Office. To remove it:
-`sudo apt remove contacts-linux` (your contacts in `~/.local/share/contacts/` stay).
+The package also adds the Contacts APT repository, so new versions come through the
+Update Manager, and the app is listed in the Software Manager. "Contacts" appears in
+the menu under Office. To remove it: `sudo apt purge contacts-linux` (your contacts in
+`~/.local/share/contacts/` stay). Every .deb is also attached to its
+[release](https://github.com/Juergen74/Contacts/releases).
 
 ## Import your contacts from Apple Contacts
 
@@ -116,7 +118,9 @@ Nothing is released yet. Before the first release:
    (`apt-cache policy contacts-linux` on Mint, and <https://packages.ubuntu.com>).
    On 21 Dec 2026 there was none.
 2. Set the version in `Cargo.toml`, `packaging/changelog` and `CHANGELOG.md`.
-3. Push a tag `v<version>`; the Release workflow builds, tests and attaches the .deb.
+3. Push a tag `v<version>`; the Release workflow builds, tests and attaches the .deb,
+   then publishes the APT repository with it (one-time setup:
+   [docs/APT_REPOSITORY.md](docs/APT_REPOSITORY.md)).
 
 ## License
 

@@ -1,0 +1,8 @@
+#!/bin/sh
+# Removes the repository entry that postinst added, on purge only, so a plain remove
+# followed by a new install keeps the user's choice.
+set -e
+
+if [ "$1" = purge ]; then
+    rm -f "@SOURCE_LIST@"
+fi
