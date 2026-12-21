@@ -95,6 +95,14 @@ template $ContactsWindow: Adw.ApplicationWindow {
             child: Adw.ToolbarView {
               [top]
               Adw.HeaderBar {
+                [start]
+                MenuButton main_menu_button {
+                  icon-name: "open-menu-symbolic";
+                  tooltip-text: _("Main Menu");
+                  menu-model: main_menu;
+                  primary: true;
+                }
+
                 [end]
                 Button new_button {
                   icon-name: "list-add-symbolic";
@@ -104,7 +112,7 @@ template $ContactsWindow: Adw.ApplicationWindow {
               }
 
               [top]
-              SearchBar {
+              SearchBar search_bar {
                 search-mode-enabled: true;
 
                 child: SearchEntry search_entry {
@@ -139,7 +147,7 @@ template $ContactsWindow: Adw.ApplicationWindow {
                     child: Button import_button {
                       label: _("Import…");
                       halign: center;
-                      sensitive: false;
+                      action-name: "win.import";
 
                       styles [
                         "pill",
@@ -244,6 +252,28 @@ template $ContactsWindow: Adw.ApplicationWindow {
                 }
 
                 StackPage {
+                  name: "multi";
+
+                  child: Adw.StatusPage multi_page {
+                    icon-name: "system-users-symbolic";
+
+                    child: Button {
+                      label: _("Export…");
+                      halign: center;
+                      action-name: "win.export-selected";
+
+                      styles [
+                        "pill",
+                      ]
+                    };
+
+                    styles [
+                      "compact",
+                    ]
+                  };
+                }
+
+                StackPage {
                   name: "card";
 
                   child: ScrolledWindow card_scroller {
@@ -276,8 +306,63 @@ template $ContactsWindow: Adw.ApplicationWindow {
 menu card_menu {
   section {
     item {
+      label: _("Make This My Card");
+      action: "win.make-me";
+    }
+
+    item {
+      label: _("Export vCard…");
+      action: "win.export-selected";
+    }
+  }
+
+  section {
+    item {
       label: _("Delete Contact…");
       action: "win.delete";
+    }
+  }
+}
+
+menu main_menu {
+  section {
+    item {
+      label: _("Import…");
+      action: "win.import";
+    }
+
+    item {
+      label: _("Export Selected…");
+      action: "win.export-selected";
+    }
+
+    item {
+      label: _("Export All…");
+      action: "win.export-all";
+    }
+  }
+
+  section {
+    item {
+      label: _("Go to My Card");
+      action: "win.go-to-me";
+    }
+  }
+
+  section {
+    item {
+      label: _("Preferences");
+      action: "win.preferences";
+    }
+
+    item {
+      label: _("Keyboard Shortcuts");
+      action: "win.show-help-overlay";
+    }
+
+    item {
+      label: _("About Contacts");
+      action: "win.about";
     }
   }
 }

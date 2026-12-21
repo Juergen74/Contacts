@@ -428,9 +428,38 @@ impl Store {
                 })
                 .collect::<Result<_, _>>()?
         };
-        let cards: Vec<_> = selected.iter().map(|c| c.to_vcard_for(version)).collect();
-        Ok(write_all(&cards, version))
+        Ok(export_contacts(selected, version))
     }
+
+    /// The UIDs of the cards in `bytes` (a `.vcf` file) that are already in the
+    /// store, i.e. what [`Store::import`] would replace, skip or duplicate.
+    /// Cards without UID never conflict; a file that doesn't parse has none.
+    pub fn conflicts(&mut self, bytes: &[u8]) -> Vec<String> {
+        let Ok(cards) = parse(bytes) else {
+            return Vec::new();
+        };
+        self.ensure_indexed();
+        let mut uids: Vec<String> = cards
+            .iter()
+            .map(|card| Contact::from_vcard(card).uid)
+            .filter(|uid| !uid.trim().is_empty() && self.entries.contains_key(uid))
+            .collect();
+        uids.dedup();
+        uids
+    }
+}
+
+/// Writes contacts as one multi-card `.vcf` text (what [`Store::export`] returns),
+/// for contacts that are already loaded.
+pub fn export_contacts<'a>(
+    contacts: impl IntoIterator<Item = &'a Contact>,
+    version: Version,
+) -> String {
+    let cards: Vec<_> = contacts
+        .into_iter()
+        .map(|c| c.to_vcard_for(version))
+        .collect();
+    write_all(&cards, version)
 }
 
 #[cfg(test)]
@@ -465,5 +494,28 @@ mod tests {
         assert!(!is_contact_file("a.vcf.tmp"));
         assert!(!is_contact_file(".vcf"));
         assert!(!is_contact_file("notes.txt"));
+    }
+
+    #[test]
+    fn conflicts_and_export() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let mut store = Store::open(dir.path().join("s")).expect("open");
+        let card = |uid: &str, name: &str| {
+            format!("BEGIN:VCARD\r\nVERSION:3.0\r\nUID:{uid}\r\nFN:{name}\r\nEND:VCARD\r\n")
+        };
+        let first = card("a", "Anna") + &card("b", "Bert");
+        assert!(store.conflicts(first.as_bytes()).is_empty());
+        let report = store.import(first.as_bytes(), OnConflict::Replace);
+        assert_eq!(report.added, ["a", "b"]);
+
+        let second =
+            card("b", "Bert") + &card("c", "Carl") + "BEGIN:VCARD\r\nFN:No Uid\r\nEND:VCARD\r\n";
+        assert_eq!(store.conflicts(second.as_bytes()), ["b"]);
+        assert!(store.conflicts(b"garbage").is_empty());
+
+        let (contacts, _) = store.load_all();
+        let text = export_contacts(&contacts, Version::V3);
+        assert_eq!(text, store.export(&[], Version::V3).expect("export"));
+        assert_eq!(text.matches("BEGIN:VCARD").count(), 2);
     }
 }

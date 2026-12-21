@@ -2,5 +2,6 @@
 <gresources>
   <gresource prefix="/io/github/juergen74/Contacts/App">
     <file>style.css</file>
+    <file>gtk/help-overlay.ui</file>
   </gresource>
 </gresources>

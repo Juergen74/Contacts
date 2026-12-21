@@ -9,12 +9,18 @@ use gtk::{gdk, gio, glib};
 /// Size of the avatar at the top of the card.
 const AVATAR_SIZE: i32 = 96;
 
-/// Replaces the content of `card_box` with the widgets for `card`.
-pub fn fill_card(card_box: &gtk::Box, card: &Card, photo: Option<&Photo>) {
+/// Replaces the content of `card_box` with the widgets for `card`; `avatar_hook`
+/// can add behaviour to the avatar (dragging the contact out).
+pub fn fill_card(
+    card_box: &gtk::Box,
+    card: &Card,
+    photo: Option<&Photo>,
+    avatar_hook: impl FnOnce(&adw::Avatar),
+) {
     while let Some(child) = card_box.first_child() {
         card_box.remove(&child);
     }
-    card_box.append(&header(card, photo));
+    card_box.append(&header(card, photo, avatar_hook));
     card_box.append(&quick_actions(card));
     for section in &card.sections {
         let group = adw::PreferencesGroup::new();
@@ -26,7 +32,11 @@ pub fn fill_card(card_box: &gtk::Box, card: &Card, photo: Option<&Photo>) {
     }
 }
 
-fn header(card: &Card, photo: Option<&Photo>) -> gtk::Widget {
+fn header(
+    card: &Card,
+    photo: Option<&Photo>,
+    avatar_hook: impl FnOnce(&adw::Avatar),
+) -> gtk::Widget {
     let header = gtk::Box::new(gtk::Orientation::Vertical, 6);
     let avatar = adw::Avatar::new(AVATAR_SIZE, Some(&card.title), true);
     if let Some(photo) = photo {
@@ -35,7 +45,18 @@ fn header(card: &Card, photo: Option<&Photo>) -> gtk::Widget {
             Err(err) => tracing::warn!("cannot decode contact photo: {err}"),
         }
     }
+    avatar.set_tooltip_text(Some(&gettext(
+        "Drag to export this contact as a vCard file",
+    )));
+    avatar_hook(&avatar);
     header.append(&avatar);
+
+    if card.is_me {
+        let tag = gtk::Label::new(Some(&gettext("My Card")));
+        tag.set_halign(gtk::Align::Center);
+        tag.add_css_class("my-card-tag");
+        header.append(&tag);
+    }
 
     let name = gtk::Label::new(Some(&card.title));
     name.set_wrap(true);

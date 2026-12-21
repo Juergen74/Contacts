@@ -1,0 +1,208 @@
+//! The Preferences dialog: sort order, display order and the default country code.
+
+use adw::prelude::*;
+use contacts_core::{Config, DisplayOrder, SortOrder};
+use gettextrs::gettext;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
+
+/// Countries offered in the country dropdown: (English name, calling code).
+/// The dropdown ends with "Other", which leaves the code to the entry row.
+pub const COUNTRIES: [(&str, &str); 10] = [
+    ("Germany", "49"),
+    ("Austria", "43"),
+    ("Switzerland", "41"),
+    ("Netherlands", "31"),
+    ("Belgium", "32"),
+    ("Luxembourg", "352"),
+    ("France", "33"),
+    ("Denmark", "45"),
+    ("Poland", "48"),
+    ("Czechia", "420"),
+];
+
+/// The dropdown position for a country code; `COUNTRIES.len()` means "Other".
+pub fn country_position(code: &str) -> usize {
+    COUNTRIES
+        .iter()
+        .position(|(_, c)| *c == code)
+        .unwrap_or(COUNTRIES.len())
+}
+
+/// A typed country code cleaned up: digits only (a leading `+` or `00` dropped),
+/// at most 4 digits; `None` if nothing usable is left.
+pub fn clean_country_code(text: &str) -> Option<String> {
+    let text = text.trim();
+    let text = text
+        .strip_prefix('+')
+        .or_else(|| text.strip_prefix("00"))
+        .unwrap_or(text);
+    if text.is_empty() || text.len() > 4 || !text.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    if text.starts_with('0') {
+        return None;
+    }
+    Some(text.to_owned())
+}
+
+fn country_names() -> Vec<String> {
+    COUNTRIES
+        .iter()
+        .map(|(name, code)| format!("{} (+{code})", gettext(*name)))
+        .chain(std::iter::once(gettext("Other")))
+        .collect()
+}
+
+/// Builds the dialog for `config`; `on_change` gets every changed configuration.
+pub fn dialog(config: &Config, on_change: impl Fn(Config) + 'static) -> adw::PreferencesDialog {
+    let current = Rc::new(RefCell::new(config.clone()));
+    let on_change = Rc::new(on_change);
+    let dialog = adw::PreferencesDialog::new();
+    dialog.set_title(&gettext("Preferences"));
+    let page = adw::PreferencesPage::new();
+
+    let list_group = adw::PreferencesGroup::new();
+    list_group.set_title(&gettext("Contact List"));
+    let sort_row = adw::ComboRow::new();
+    sort_row.set_title(&gettext("Sort By"));
+    sort_row.set_model(Some(&gtk::StringList::new(&[
+        &gettext("Last Name"),
+        &gettext("First Name"),
+    ])));
+    sort_row.set_selected(match config.sort_order {
+        SortOrder::Family => 0,
+        SortOrder::Given => 1,
+    });
+    let display_row = adw::ComboRow::new();
+    display_row.set_title(&gettext("Show Names As"));
+    display_row.set_model(Some(&gtk::StringList::new(&[
+        &gettext("First Last"),
+        &gettext("Last First"),
+    ])));
+    display_row.set_selected(match config.display_order {
+        DisplayOrder::GivenFirst => 0,
+        DisplayOrder::FamilyFirst => 1,
+    });
+    list_group.add(&sort_row);
+    list_group.add(&display_row);
+
+    let phone_group = adw::PreferencesGroup::new();
+    phone_group.set_title(&gettext("Phone Numbers"));
+    phone_group.set_description(Some(&gettext(
+        "Numbers that start with a single 0 are matched as numbers in this country.",
+    )));
+    let country_row = adw::ComboRow::new();
+    country_row.set_title(&gettext("Country"));
+    let names = country_names();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    country_row.set_model(Some(&gtk::StringList::new(&names)));
+    let code_row = adw::EntryRow::new();
+    code_row.set_title(&gettext("Country Calling Code"));
+    code_row.set_input_purpose(gtk::InputPurpose::Digits);
+    code_row.set_text(&config.default_country_code);
+    country_row.set_selected(country_position(&config.default_country_code) as u32);
+    phone_group.add(&country_row);
+    phone_group.add(&code_row);
+
+    page.add(&list_group);
+    page.add(&phone_group);
+    dialog.add(&page);
+
+    let apply = {
+        let current = current.clone();
+        let on_change = on_change.clone();
+        move |f: &dyn Fn(&mut Config)| {
+            let mut config = current.borrow_mut();
+            let before = config.clone();
+            f(&mut config);
+            if *config != before {
+                on_change(config.clone());
+            }
+        }
+    };
+    let apply = Rc::new(apply);
+
+    sort_row.connect_selected_notify({
+        let apply = apply.clone();
+        move |row| {
+            let order = if row.selected() == 1 {
+                SortOrder::Given
+            } else {
+                SortOrder::Family
+            };
+            apply(&|c| c.sort_order = order);
+        }
+    });
+    display_row.connect_selected_notify({
+        let apply = apply.clone();
+        move |row| {
+            let order = if row.selected() == 1 {
+                DisplayOrder::FamilyFirst
+            } else {
+                DisplayOrder::GivenFirst
+            };
+            apply(&|c| c.display_order = order);
+        }
+    });
+    // The dropdown fills the entry, the entry moves the dropdown; `syncing` stops
+    // the two from feeding each other.
+    let syncing = Rc::new(Cell::new(false));
+    country_row.connect_selected_notify({
+        let code_row = code_row.clone();
+        let syncing = syncing.clone();
+        move |row| {
+            if syncing.get() {
+                return;
+            }
+            if let Some((_, code)) = COUNTRIES.get(row.selected() as usize) {
+                syncing.set(true);
+                code_row.set_text(code);
+                syncing.set(false);
+            } else {
+                code_row.grab_focus();
+            }
+        }
+    });
+    code_row.connect_changed({
+        let country_row = country_row.clone();
+        let syncing = syncing.clone();
+        move |row| {
+            let code = clean_country_code(&row.text());
+            if code.is_some() {
+                row.remove_css_class("error");
+            } else {
+                row.add_css_class("error");
+            }
+            if let Some(code) = code {
+                if !syncing.get() {
+                    syncing.set(true);
+                    country_row.set_selected(country_position(&code) as u32);
+                    syncing.set(false);
+                }
+                apply(&|c| c.default_country_code = code.clone());
+            }
+        }
+    });
+    dialog
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn country_codes() {
+        assert_eq!(country_position("49"), 0);
+        assert_eq!(country_position("43"), 1);
+        assert_eq!(country_position("1"), COUNTRIES.len());
+        assert_eq!(clean_country_code("49"), Some("49".into()));
+        assert_eq!(clean_country_code(" +43 "), Some("43".into()));
+        assert_eq!(clean_country_code("0041"), Some("41".into()));
+        assert_eq!(clean_country_code("1"), Some("1".into()));
+        assert_eq!(clean_country_code(""), None);
+        assert_eq!(clean_country_code("4a"), None);
+        assert_eq!(clean_country_code("12345"), None);
+        assert_eq!(clean_country_code("0"), None);
+    }
+}
