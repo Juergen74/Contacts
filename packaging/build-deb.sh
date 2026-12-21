@@ -40,6 +40,10 @@ install -D -m 644 "$data/icons/hicolor/scalable/apps/$app_id.svg" \
     "$root/usr/share/icons/hicolor/scalable/apps/$app_id.svg"
 install -D -m 644 "$data/icons/hicolor/symbolic/apps/$app_id-symbolic.svg" \
     "$root/usr/share/icons/hicolor/symbolic/apps/$app_id-symbolic.svg"
+# Linux Mint's Software Manager looks up the icon of a .deb by its package name
+# (icon theme or /usr/share/pixmaps), not through the desktop file or AppStream.
+install -D -m 644 "$data/icons/hicolor/scalable/apps/$app_id.svg" \
+    "$root/usr/share/pixmaps/$package.svg"
 install -D -m 644 "$data/io.github.juergen74.Contacts.service" \
     "$root/usr/share/dbus-1/services/io.github.juergen74.Contacts.service"
 install -D -m 644 "$data/contactsd.service" "$root/usr/lib/systemd/user/contactsd.service"
@@ -77,15 +81,27 @@ Architecture: $arch
 Maintainer: $maintainer
 Installed-Size: $installed_size
 Depends: $depends
-Section: gnome
+Section: office
 Priority: optional
 Homepage: https://github.com/Juergen74/Contacts
-Description: address book modelled on Apple Contacts
- Contacts keeps the names, numbers and addresses of the people you know in a
- folder of plain vCard files (~/.local/share/contacts). It imports the vCard
- export of Apple Contacts and exports vCard 3.0 and 4.0 again.
+Description: address book for the Linux desktop, modelled on Apple Contacts
+ Contacts keeps the names, phone numbers, email and postal addresses, birthdays
+ and photos of the people you know. It looks and works like Apple Contacts: a
+ list of names with search, a contact card, and lists (groups) in a sidebar.
  .
- The package contains the GTK window (contacts), the command line tool
+ Features:
+  * imports the vCard export of Apple Contacts (vCard 2.1, 3.0 and 4.0) and
+    exports contacts again; opening a .vcf file in the file manager imports it
+  * edit contacts with custom labels, photos and birthdays without a year
+  * buttons to call, write an email, open a homepage or show an address on
+    a map (OpenStreetMap or Google Maps)
+  * lists, My Card, multi-selection, undoable deletes, keyboard shortcuts
+  * English and German
+ .
+ Every contact is a plain .vcf file in ~/.local/share/contacts, so other
+ programs and backups can read them too.
+ .
+ The package contains the window (contacts), a command line tool
  (contacts-cli) and a D-Bus service (contactsd) that tells call monitors such
  as FritzMonitor the name for a phone number. The service starts on first use.
 CONTROL

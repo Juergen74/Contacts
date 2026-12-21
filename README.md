@@ -27,7 +27,7 @@ Get `contacts-linux_<version>_amd64.deb` from a
 below). Then:
 
 ```sh
-sudo apt install ./contacts-linux_0.1.0_amd64.deb
+sudo apt install ./contacts-linux_1.0.0_amd64.deb
 ```
 
 "Contacts" then appears in the menu under Office. To remove it:

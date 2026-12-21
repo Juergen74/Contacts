@@ -35,6 +35,9 @@ echo "== Versions"
 contacts --help > /dev/null
 test -f /usr/share/locale/de/LC_MESSAGES/contacts.mo
 test -f /usr/share/man/man1/contacts.1.gz
+# Linux Mint's Software Manager: icon by package name, category by section.
+test -f /usr/share/pixmaps/contacts-linux.svg
+dpkg -s contacts-linux | grep -qx 'Section: office'
 contacts-cli --version
 contactsd --version
 

@@ -255,7 +255,7 @@ checksum = "8f7f11958434c85b6efac08f8299dc08bd263184ce080232e2168940cda4368e"
 
 [[package]]
 name = "contacts-app"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "contacts-core",
@@ -272,7 +272,7 @@ dependencies = [
 
 [[package]]
 name = "contacts-cli"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "assert_cmd",
@@ -289,7 +289,7 @@ dependencies = [
 
 [[package]]
 name = "contacts-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "image",
  "serde",
@@ -303,7 +303,7 @@ dependencies = [
 
 [[package]]
 name = "contactsd"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1720,7 +1720,7 @@ checksum = "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65"
 
 [[package]]
 name = "vcard-lite"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "base64",
  "thiserror",
