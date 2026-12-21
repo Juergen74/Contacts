@@ -260,3 +260,16 @@ fn hand_made_file_with_contacts_and_a_list() {
     assert_eq!(loaded.group("g").expect("g").name, "Gruppe");
     assert!(store.is_group("g") && !store.is_group("a"));
 }
+
+#[test]
+fn count_contact_cards_leaves_lists_out() {
+    assert_eq!(
+        contacts_core::count_contact_cards(&fixture("apple-export.vcf")),
+        9
+    );
+    assert_eq!(
+        contacts_core::count_contact_cards(&fixture("apple-groups.vcf")),
+        0
+    );
+    assert_eq!(contacts_core::count_contact_cards(b"not a vcard"), 0);
+}

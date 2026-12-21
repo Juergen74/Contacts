@@ -64,7 +64,10 @@ fn vcf_file_argument_is_imported() {
     }
     let home = tempfile::tempdir().expect("tempdir");
     let file = fixture("apple-export.vcf");
-    let stderr = run(contacts(home.path(), &[file.to_str().expect("UTF-8 path")]));
+    // Like on the Mac, opening a .vcf asks "Import 9 Contacts?" first (M12).
+    let mut cmd = contacts(home.path(), &[file.to_str().expect("UTF-8 path")]);
+    cmd.env("CONTACTS_SMOKE_ANSWER", "import");
+    let stderr = run(cmd);
     assert!(stderr.contains("smoke test: 9 contacts"), "{stderr}");
 
     // A relative path is resolved against the caller's directory; opening the same

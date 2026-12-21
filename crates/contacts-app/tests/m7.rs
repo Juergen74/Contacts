@@ -118,6 +118,8 @@ fn import_from_empty_state_and_conflicts() {
         &[],
         &[
             ("CONTACTS_SMOKE_IMPORT", &file),
+            // M12: every import asks first ("Import N Contacts?").
+            ("CONTACTS_SMOKE_ANSWER", "import"),
             ("CONTACTS_SMOKE_SCREENSHOT", &shot.to_string_lossy()),
         ],
     );

@@ -75,6 +75,20 @@ template $ContactsWindow: Adw.ApplicationWindow {
             }
           };
         };
+
+        [bottom]
+        ActionBar {
+          [start]
+          Button new_list_button {
+            icon-name: "list-add-symbolic";
+            tooltip-text: _("New List (Ctrl+Shift+N)");
+            action-name: "win.new-list";
+
+            styles [
+              "flat",
+            ]
+          }
+        }
       };
 
       content: Adw.NavigationSplitView inner_split {
@@ -155,6 +169,20 @@ template $ContactsWindow: Adw.ApplicationWindow {
                       "suggested-action",
                     ]
                   };
+
+                  styles [
+                    "compact",
+                  ]
+                };
+              }
+
+              StackPage {
+                name: "empty-list";
+
+                child: Adw.StatusPage empty_list_page {
+                  icon-name: "view-list-symbolic";
+                  title: _("No Contacts in This List");
+                  description: _("Drag contacts onto the list in the sidebar to add them");
 
                   styles [
                     "compact",
@@ -266,6 +294,16 @@ template $ContactsWindow: Adw.ApplicationWindow {
                     Button {
                       label: _("Export…");
                       action-name: "win.export-selected";
+
+                      styles [
+                        "pill",
+                      ]
+                    }
+
+                    Button multi_remove_button {
+                      label: _("Remove from List");
+                      action-name: "win.remove-from-list";
+                      visible: false;
 
                       styles [
                         "pill",

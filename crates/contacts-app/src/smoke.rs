@@ -24,7 +24,20 @@
 //! first `CONTACTS_SMOKE_SELECT` contacts, default 3, and delete them the way the
 //! "Delete…" button does, without the confirmation dialog; with
 //! `CONTACTS_SMOKE_UNDO=1`, press Undo afterwards), `select-many` (only select them;
-//! with `CONTACTS_SMOKE_ASK=1`, open the "Delete N contacts?" dialog).
+//! with `CONTACTS_SMOKE_ASK=1`, open the "Delete N contacts?" dialog), `new-save`
+//! (start a new contact with the first name `CONTACTS_SMOKE_GIVEN_NAME`, default
+//! "Smoke", and save it), `lists` (make a new list with "+", name it
+//! `CONTACTS_SMOKE_LIST` or "Familie", drag the first `CONTACTS_SMOKE_SELECT`
+//! contacts (default 2) onto it, show it and remove its first contact with "Remove
+//! from List"; with `CONTACTS_SMOKE_ASK=1`, then press Delete on the next one, which
+//! opens the "Remove from List or Delete" dialog).
+//!
+//! Lists and import (M12): `CONTACTS_SMOKE_OPEN_LIST=name` shows that list first.
+//! In `import` mode (or with a `.vcf` file given on the command line),
+//! `CONTACTS_SMOKE_ANSWER=import` (or `replace`, `skip`,
+//! `keep-both`) answers the import dialog, and `CONTACTS_SMOKE_IMPORT_LIST=name`
+//! turns on "Add to a New List" with that name. `CONTACTS_SMOKE_CLOSE=1` closes the
+//! window at the end (as the user would) instead of quitting.
 //!
 //! With `--show-contact UID`, the first contact is not selected; set
 //! `CONTACTS_SMOKE_EXPECT_UID` to check which contact ends up shown.
@@ -75,6 +88,10 @@ pub enum Mode {
     DeleteMany,
     /// Select several contacts (optionally open the delete dialog).
     SelectMany,
+    /// Make a new contact and save it.
+    NewSave,
+    /// Make a list, drag contacts onto it, remove one.
+    Lists,
 }
 
 impl Mode {
@@ -95,6 +112,8 @@ impl Mode {
             "toggle-sidebar" => Some(Mode::ToggleSidebar),
             "delete-many" => Some(Mode::DeleteMany),
             "select-many" => Some(Mode::SelectMany),
+            "new-save" => Some(Mode::NewSave),
+            "lists" => Some(Mode::Lists),
             _ => None,
         }
     }
@@ -152,6 +171,12 @@ pub fn run(
             #[weak]
             window,
             move || {
+                if let Some(name) = env("CONTACTS_SMOKE_OPEN_LIST") {
+                    if !window.select_list_named(&name) {
+                        eprintln!("smoke test: no list named {name}");
+                        ok.set(false);
+                    }
+                }
                 if let Some(text) = env("CONTACTS_SMOKE_SEARCH") {
                     window.search_for(&text);
                 }
@@ -260,6 +285,21 @@ pub fn run(
                             ok.set(false);
                         }
                     }
+                    Mode::NewSave => {
+                        window.begin_new();
+                        let given =
+                            env("CONTACTS_SMOKE_GIVEN_NAME").unwrap_or_else(|| "Smoke".to_owned());
+                        window.update_draft(|draft| draft.name.given = given);
+                        if !window.finish_edit() {
+                            eprintln!("smoke test: saving the new contact failed");
+                            ok.set(false);
+                        }
+                    }
+                    Mode::Lists => {
+                        if !lists(&window) {
+                            ok.set(false);
+                        }
+                    }
                     Mode::Delete => {
                         let deleted = window
                             .selected_uid()
@@ -270,12 +310,63 @@ pub fn run(
                         }
                     }
                 }
+                // The import dialog of `import` mode or of a file given on the
+                // command line.
+                if let Some(answer) = env("CONTACTS_SMOKE_ANSWER") {
+                    let list = env("CONTACTS_SMOKE_IMPORT_LIST");
+                    if !window.answer_import_dialog(&answer, list.as_deref()) {
+                        eprintln!("smoke test: no import dialog to answer");
+                        ok.set(false);
+                    }
+                }
                 glib::timeout_add_local_once(SHOW, move || {
                     wait_for_frames(&app, &window, ok, hold, mode);
                 });
             }
         ),
     );
+}
+
+/// The `lists` mode; returns false if a step failed.
+fn lists(window: &ContactsWindow) -> bool {
+    let name = env("CONTACTS_SMOKE_LIST").unwrap_or_else(|| "Familie".to_owned());
+    if let Err(err) = WidgetExt::activate_action(window, "win.new-list", None) {
+        eprintln!("smoke test: {err}");
+        return false;
+    }
+    let Some(uid) = window.renaming_list() else {
+        eprintln!("smoke test: the new list is not in rename mode");
+        return false;
+    };
+    eprintln!(
+        "smoke test: new list {:?}",
+        window.group(&uid).map(|g| g.name)
+    );
+    window.set_rename_text(&name);
+    window.commit_rename();
+    // Drag from All Contacts.
+    window.select_list(None);
+    let count = env("CONTACTS_SMOKE_SELECT")
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(2);
+    window.select_first(count);
+    if !window.drag_selected_to_list(&uid) {
+        eprintln!("smoke test: dropping on the list failed");
+        return false;
+    }
+    window.select_list(Some(&uid));
+    eprintln!("smoke test: in the list {} shown", window.visible_count());
+    window.select_position(0, false);
+    if !window.remove_selected_from_list() {
+        eprintln!("smoke test: removing from the list failed");
+        return false;
+    }
+    eprintln!("smoke test: after remove {} shown", window.visible_count());
+    if env("CONTACTS_SMOKE_ASK").is_some() {
+        window.select_position(0, false);
+        window.delete_key();
+    }
+    true
 }
 
 /// Quits after the next drawn frames.
@@ -316,6 +407,20 @@ fn finish(app: &adw::Application, window: &ContactsWindow, ok: &Cell<bool>, mode
         window.edit_form_has_delete_button()
     );
     eprintln!("smoke test: selection size {}", window.selection_size());
+    let lists: Vec<String> = window
+        .groups()
+        .iter()
+        .map(|g| format!("{} ({})", g.name, g.members.len()))
+        .collect();
+    let current = window
+        .current_list()
+        .and_then(|uid| window.group(&uid))
+        .map(|g| g.name);
+    eprintln!(
+        "smoke test: lists [{}], shown list {current:?}, {} shown",
+        lists.join(", "),
+        window.visible_count()
+    );
     let help = window.help_overlay().is_some();
     let me = window.config().me_uid;
     eprintln!(
@@ -350,7 +455,7 @@ fn finish(app: &adw::Application, window: &ContactsWindow, ok: &Cell<bool>, mode
         ok.set(false);
     }
     let several = window.selection_size() > 1;
-    if count > 0 && !card && !editing && !several {
+    if window.visible_count() > 0 && !card && !editing && !several {
         eprintln!("smoke test: no card shown for the first contact");
         ok.set(false);
     }
@@ -363,7 +468,11 @@ fn finish(app: &adw::Application, window: &ContactsWindow, ok: &Cell<bool>, mode
             ok.set(false);
         }
     }
-    app.quit();
+    if env("CONTACTS_SMOKE_CLOSE").is_some() {
+        window.close();
+    } else {
+        app.quit();
+    }
 }
 
 fn screenshot(window: &ContactsWindow, path: &str, scale: f32) -> anyhow::Result<()> {
@@ -405,6 +514,8 @@ mod tests {
         assert_eq!(Mode::parse("toggle-sidebar"), Some(Mode::ToggleSidebar));
         assert_eq!(Mode::parse("delete-many"), Some(Mode::DeleteMany));
         assert_eq!(Mode::parse("select-many"), Some(Mode::SelectMany));
+        assert_eq!(Mode::parse("new-save"), Some(Mode::NewSave));
+        assert_eq!(Mode::parse("lists"), Some(Mode::Lists));
         assert_eq!(Mode::parse("bogus"), None);
     }
 

@@ -802,6 +802,14 @@ impl Store {
     }
 }
 
+/// The number of contact cards (lists not counted) in a `.vcf` text, as
+/// [`Store::import`] would read them; 0 if the text doesn't parse.
+pub fn count_contact_cards(bytes: &[u8]) -> usize {
+    parse(bytes).map_or(0, |cards| {
+        cards.iter().filter(|card| !is_group_card(card)).count()
+    })
+}
+
 /// Writes contacts as one multi-card `.vcf` text (what [`Store::export`] returns),
 /// for contacts that are already loaded.
 pub fn export_contacts<'a>(
