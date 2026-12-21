@@ -4,7 +4,8 @@
 //!   [`Contact::to_vcard`]), lossless thanks to [`Contact::extra`].
 //! - Phone match keys ported from FritzMonitor ([`match_key`], [`join_names`]) and
 //!   the lookup index ([`PhoneIndex`]).
-//! - The folder store ([`Store`]): one `.vcf` file per contact, atomic writes.
+//! - The folder store ([`Store`]): one `.vcf` file per contact or list, atomic writes.
+//! - Lists ([`Group`]): group cards with `MEMBER` lines, like iCloud and Apple.
 //! - Search ([`Query`], [`fold`]), sorting ([`sort_key`], [`section_letter`]).
 //! - `config.toml` and XDG paths ([`Config`], [`Paths`]), photo normalization
 //!   ([`normalize_photo`]).
@@ -14,6 +15,7 @@
 mod config;
 mod draft;
 mod fsutil;
+mod group;
 mod index;
 mod model;
 mod phone;
@@ -26,6 +28,7 @@ pub use config::{Config, ConfigError, DisplayOrder, MapProvider, Paths, SortOrde
 pub use draft::{
     days_in_month, label_choices, next_label, phone_warning, ContactDraft, DraftError, FieldKind,
 };
+pub use group::{export_groups, is_group_card, Group};
 pub use index::{Match, PhoneIndex};
 pub use model::{Address, Contact, Kind, Label, Labeled, Name, PartialDate, Photo};
 pub use phone::{join_names, match_key, strip_tel_prefix, DEFAULT_COUNTRY_CODE};
@@ -33,6 +36,7 @@ pub use photo::{normalize_photo, PhotoError, MAX_PHOTO_SIZE};
 pub use search::{fold, matches, Query};
 pub use sort::{section_letter, sort_key};
 pub use store::{
-    export_contacts, file_stem_for, new_uid, ImportReport, LoadError, OnConflict, Store, StoreError,
+    export_contacts, file_stem_for, new_uid, ImportReport, LoadError, Loaded, OnConflict, Store,
+    StoreError,
 };
 pub use vcard_lite::Version;

@@ -17,8 +17,8 @@ use std::process::ExitCode;
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use contacts_core::{
-    join_names, sort_key, Config, Contact, ImportReport, OnConflict, Paths, PhoneIndex, Query,
-    Store, Version,
+    export_groups, fold, join_names, sort_key, Config, Contact, Group, ImportReport, Loaded,
+    OnConflict, Paths, PhoneIndex, Query, Store, Version,
 };
 
 /// Import, export, list and look up contacts in the contacts store.
@@ -45,15 +45,23 @@ enum Command {
     )]
     Import(ImportArgs),
 
-    /// Export contacts as one .vcf file (all of them unless --uid is given)
+    /// Export contacts as one .vcf file (all of them unless --uid or --list is given)
     #[command(
-        after_help = "Example:\n  contacts-cli export -o ~/Contacts-backup.vcf\n  contacts-cli export --v4 --uid 5E1A1B2C-0001-4D3E-9F00-AAAAAAAA0001"
+        after_help = "Example:\n  contacts-cli export -o ~/Contacts-backup.vcf\n  contacts-cli export --v4 --uid 5E1A1B2C-0001-4D3E-9F00-AAAAAAAA0001\n  contacts-cli export --list Familie -o familie.vcf\n  contacts-cli export --with-lists -o ~/Contacts-backup.vcf"
     )]
     Export(ExportArgs),
 
     /// List all contacts, sorted like the app: uid, name and first phone
-    #[command(after_help = "Example:\n  contacts-cli list\n  contacts-cli list --json")]
+    #[command(
+        after_help = "Example:\n  contacts-cli list\n  contacts-cli list --json\n  contacts-cli list --in Familie"
+    )]
     List(ListArgs),
+
+    /// Show the lists (uid, name, number of contacts), or create and change them
+    #[command(
+        after_help = "Example:\n  contacts-cli lists\n  contacts-cli lists create Familie\n  contacts-cli lists add Familie 5E1A1B2C-0001-4D3E-9F00-AAAAAAAA0001\n  contacts-cli lists rename Familie \"Familie Müller\""
+    )]
+    Lists(ListsArgs),
 
     /// Print the name for a phone number (exit 1 if unknown)
     #[command(
@@ -117,6 +125,14 @@ struct ExportArgs {
     #[arg(long)]
     v4: bool,
 
+    /// Export the contacts of this list (name or UID) and the list itself
+    #[arg(long, value_name = "LIST", conflicts_with = "uids")]
+    list: Option<String>,
+
+    /// Add every list to a full export (as group cards, after the contacts)
+    #[arg(long, conflicts_with_all = ["uids", "list"])]
+    with_lists: bool,
+
     /// Write to this file (mode 600) instead of stdout
     #[arg(short, long, value_name = "FILE")]
     output: Option<PathBuf>,
@@ -127,6 +143,58 @@ struct ListArgs {
     /// Print a JSON array instead of tab-separated lines
     #[arg(long)]
     json: bool,
+
+    /// Only the contacts in this list (name or UID)
+    #[arg(long = "in", value_name = "LIST")]
+    in_list: Option<String>,
+}
+
+#[derive(Debug, Args)]
+struct ListsArgs {
+    #[command(subcommand)]
+    action: Option<ListsCommand>,
+
+    /// Print a JSON array instead of tab-separated lines
+    #[arg(long)]
+    json: bool,
+}
+
+/// A list is named by its name (case-insensitive) or its UID.
+#[derive(Debug, Subcommand)]
+enum ListsCommand {
+    /// Create an empty list and print its UID
+    Create {
+        /// The new list's name
+        name: String,
+    },
+    /// Rename a list
+    Rename {
+        /// The list (name or UID)
+        list: String,
+        /// The new name
+        name: String,
+    },
+    /// Delete a list; its contacts stay
+    Delete {
+        /// The list (name or UID)
+        list: String,
+    },
+    /// Add contacts to a list
+    Add {
+        /// The list (name or UID)
+        list: String,
+        /// The contacts' UIDs (see `list`)
+        #[arg(required = true, value_name = "UID")]
+        uids: Vec<String>,
+    },
+    /// Remove contacts from a list; they stay in the store
+    Remove {
+        /// The list (name or UID)
+        list: String,
+        /// The contacts' UIDs
+        #[arg(required = true, value_name = "UID")]
+        uids: Vec<String>,
+    },
 }
 
 #[derive(Debug, Args)]
@@ -221,10 +289,23 @@ impl Session {
         contacts
     }
 
+    /// Every contact and list; files that fail to load are reported on stderr.
+    fn load_everything(&mut self) -> Loaded {
+        let mut loaded = self.store.load();
+        for error in std::mem::take(&mut loaded.errors) {
+            tracing::warn!("skipped {error}");
+        }
+        loaded
+    }
+
     /// Every contact, sorted like the app's list.
     fn load_sorted(&mut self) -> Vec<Contact> {
-        let mut keyed: Vec<(String, Contact)> = self
-            .load()
+        let contacts = self.load();
+        self.sorted(contacts)
+    }
+
+    fn sorted(&self, contacts: Vec<Contact>) -> Vec<Contact> {
+        let mut keyed: Vec<(String, Contact)> = contacts
             .into_iter()
             .map(|c| (sort_key(&c, &self.config), c))
             .collect();
@@ -240,20 +321,35 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Export(args) => export(store, args),
         Command::List(args) => {
             let mut session = Session::open(store)?;
-            let contacts = session.load_sorted();
+            let contacts = match &args.in_list {
+                None => session.load_sorted(),
+                Some(list) => {
+                    let loaded = session.load_everything();
+                    let group = find_group(&loaded.groups, list)?;
+                    let members = loaded.members(group).cloned().collect();
+                    session.sorted(members)
+                }
+            };
             print_contacts(&contacts, &session.config, args.json)?;
             Ok(ExitCode::SUCCESS)
         }
+        Command::Lists(args) => lists(store, args),
         Command::Lookup(args) => lookup(store, args),
         Command::Search(args) => search(store, args),
         Command::Show(args) => {
             let mut session = Session::open(store)?;
-            let contacts = session.load();
-            match contacts.iter().find(|c| c.uid == args.uid) {
+            let loaded = session.load_everything();
+            match loaded.contacts.iter().find(|c| c.uid == args.uid) {
                 Some(contact) => {
-                    io::stdout()
-                        .lock()
-                        .write_all(output::show(contact, &session.config).as_bytes())?;
+                    let mut text = output::show(contact, &session.config);
+                    let lists: Vec<&str> = loaded
+                        .groups_of(&contact.uid)
+                        .map(|g| g.name.as_str())
+                        .collect();
+                    if !lists.is_empty() {
+                        text.push_str(&format!("{:<12}{}\n", "Lists:", lists.join(", ")));
+                    }
+                    io::stdout().lock().write_all(text.as_bytes())?;
                     Ok(ExitCode::SUCCESS)
                 }
                 None => {
@@ -287,6 +383,7 @@ fn import(store: Option<&Path>, args: ImportArgs) -> Result<ExitCode> {
         total.added.extend(report.added);
         total.replaced.extend(report.replaced);
         total.skipped.extend(report.skipped);
+        total.lists.extend(report.lists);
     }
     println!("{}", output::report_line(&total));
     for message in &total.failed {
@@ -314,7 +411,21 @@ fn read_input(path: &Path) -> Result<Vec<u8>> {
 fn export(store: Option<&Path>, args: ExportArgs) -> Result<ExitCode> {
     let mut session = Session::open(store)?;
     let version = if args.v4 { Version::V4 } else { Version::V3 };
-    let text = session.store.export(&args.uids, version)?;
+    let text = match &args.list {
+        Some(list) => {
+            let uid = find_group(&session.load_everything().groups, list)?
+                .uid
+                .clone();
+            session.store.export_group(&uid, version)?
+        }
+        None if args.with_lists => {
+            let loaded = session.load_everything();
+            let mut text = session.store.export(&[], version)?;
+            text.push_str(&export_groups(&loaded.groups, version));
+            text
+        }
+        None => session.store.export(&args.uids, version)?,
+    };
     match &args.output {
         Some(path) => {
             // Contact data is private: create the file with mode 600.
@@ -329,6 +440,92 @@ fn export(store: Option<&Path>, args: ExportArgs) -> Result<ExitCode> {
                 .with_context(|| format!("writing {}", path.display()))?;
         }
         None => io::stdout().lock().write_all(text.as_bytes())?,
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// The list named `wanted`: its UID, else its name (case- and accent-sensitive
+/// matches first, then folded). Two lists with that name are an error.
+fn find_group<'a>(groups: &'a [Group], wanted: &str) -> Result<&'a Group> {
+    if let Some(group) = groups.iter().find(|g| g.uid == wanted) {
+        return Ok(group);
+    }
+    let exact: Vec<&Group> = groups.iter().filter(|g| g.name == wanted.trim()).collect();
+    let found = if exact.is_empty() {
+        let folded = fold(wanted.trim());
+        groups.iter().filter(|g| fold(&g.name) == folded).collect()
+    } else {
+        exact
+    };
+    match found.as_slice() {
+        [group] => Ok(group),
+        [] => anyhow::bail!("no list called {wanted:?} (see `contacts-cli lists`)"),
+        several => anyhow::bail!(
+            "{} lists are called {wanted:?}; use a UID: {}",
+            several.len(),
+            several
+                .iter()
+                .map(|g| g.uid.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    }
+}
+
+fn lists(store: Option<&Path>, args: ListsArgs) -> Result<ExitCode> {
+    let mut session = Session::open(store)?;
+    let loaded = session.load_everything();
+    let Some(action) = args.action else {
+        let mut groups: Vec<&Group> = loaded.groups.iter().collect();
+        groups.sort_by_cached_key(|g| (fold(&g.name), g.uid.clone()));
+        let mut out = io::stdout().lock();
+        if args.json {
+            let items: Vec<_> = groups.iter().map(|g| output::JsonList::new(g)).collect();
+            serde_json::to_writer_pretty(&mut out, &items).map_err(io::Error::from)?;
+            writeln!(out)?;
+        } else {
+            for group in groups {
+                writeln!(out, "{}", output::list_of_lists_line(group))?;
+            }
+        }
+        return Ok(ExitCode::SUCCESS);
+    };
+    let store = &mut session.store;
+    match action {
+        ListsCommand::Create { name } => {
+            let name = name.trim();
+            if loaded.groups.iter().any(|g| fold(&g.name) == fold(name)) {
+                anyhow::bail!("a list called {name:?} already exists");
+            }
+            let group = store.create_group(name)?;
+            println!("{}", group.uid);
+        }
+        ListsCommand::Rename { list, name } => {
+            let uid = find_group(&loaded.groups, &list)?.uid.clone();
+            let name = name.trim();
+            if loaded
+                .groups
+                .iter()
+                .any(|g| g.uid != uid && fold(&g.name) == fold(name))
+            {
+                anyhow::bail!("a list called {name:?} already exists");
+            }
+            store.rename_group(&uid, name)?;
+        }
+        ListsCommand::Delete { list } => {
+            let uid = find_group(&loaded.groups, &list)?.uid.clone();
+            store.delete_group(&uid)?;
+        }
+        ListsCommand::Add { list, uids } => {
+            let uid = find_group(&loaded.groups, &list)?.uid.clone();
+            let added = store.add_to_group(&uid, &uids)?;
+            println!("added {added}");
+        }
+        ListsCommand::Remove { list, uids } => {
+            let uid = find_group(&loaded.groups, &list)?.uid.clone();
+            let removed = store.remove_from_group(&uid, &uids)?;
+            println!("removed {removed}");
+        }
     }
     Ok(ExitCode::SUCCESS)
 }

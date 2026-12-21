@@ -153,6 +153,7 @@ mod tests {
             replaced: uids(replaced, "r"),
             skipped: uids(skipped, "s"),
             failed: uids(failed, "f"),
+            lists: Vec::new(),
         }
     }
 

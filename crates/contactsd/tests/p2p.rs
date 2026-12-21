@@ -496,3 +496,35 @@ async fn get_all_numbers_is_fast() {
     eprintln!("GetAllNumbers on 5,000 contacts: {elapsed:?}");
     assert!(elapsed < Duration::from_millis(50), "{elapsed:?}");
 }
+
+#[tokio::test]
+async fn lists_are_not_contacts() {
+    let plain = TestEnv::new(&["apple-export.vcf"]);
+    let (_d, plain_proxy, _s) = start(&plain).await;
+    let expected = plain_proxy.get_all_numbers().await.expect("call");
+
+    let env = TestEnv::new(&["apple-export.vcf", "apple-groups.vcf"]);
+    let (daemon, proxy, _server) = start(&env).await;
+    assert_eq!(proxy.get_all_numbers().await.expect("call"), expected);
+    assert_eq!(proxy.search("", 0).await.expect("call").len(), 9);
+    assert!(proxy.search("Arbeit", 0).await.expect("call").is_empty());
+
+    // A list whose name looks like a number, made and filled like the CLI does:
+    // no lookup hit, and no ContactsChanged (FritzMonitor needn't refetch).
+    let mut store = contacts_core::Store::open(env.store()).expect("store");
+    let group = store.create_group("030 555-0190").expect("create");
+    store.add_to_group(&group.uid, &[ANNA]).expect("add");
+    assert!(!daemon.reload().await.expect("reload"));
+    assert_eq!(proxy.generation().await.expect("prop"), 1);
+    assert!(proxy
+        .lookup_number("030 555-0190")
+        .await
+        .expect("call")
+        .is_empty());
+    assert_eq!(proxy.get_all_numbers().await.expect("call"), expected);
+    // The list is still there after the reload.
+    assert!(store
+        .load()
+        .group(&group.uid)
+        .is_some_and(|g| g.contains(ANNA)));
+}

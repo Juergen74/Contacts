@@ -427,3 +427,87 @@ impl FakeContactsd {
         }
     }
 }
+
+#[test]
+fn lists_from_the_command_line() {
+    let env = Env::imported();
+    env.run(&["lists"]).assert().success().stdout("");
+
+    let uid = stdout(&mut env.run(&["lists", "create", "Familie"]));
+    let uid = uid.trim();
+    assert_eq!(uid.len(), 36, "{uid}");
+    let out = env
+        .run(&["lists", "create", "familie"])
+        .output()
+        .expect("run");
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("already exists"));
+    env.run(&["lists", "add", "FAMILIE", JUERGEN, ANNA, JUERGEN])
+        .assert()
+        .success()
+        .stdout("added 2\n");
+    env.run(&["lists", "add", "Familie", "nobody"])
+        .assert()
+        .code(1);
+    let out = env
+        .run(&["lists", "add", "Freunde", ANNA])
+        .output()
+        .expect("run");
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("no list called"));
+
+    env.run(&["lists"])
+        .assert()
+        .success()
+        .stdout(format!("{uid}\tFamilie\t2\n"));
+    let members = stdout(&mut env.run(&["list", "--in", "Familie"]));
+    let uids: Vec<&str> = members
+        .lines()
+        .map(|l| l.split('\t').next().unwrap_or(""))
+        .collect();
+    assert_eq!(uids, [ANNA, JUERGEN], "sorted like the app");
+    assert!(stdout(&mut env.run(&["show", ANNA])).contains("Lists:      Familie\n"));
+    // The list is not a contact.
+    assert_eq!(env.contacts().len(), 9);
+    env.run(&["search", "Familie"]).assert().code(1);
+
+    // Export the list, import it into an empty store: the list comes back.
+    let file = env.home.path().join("familie.vcf");
+    env.run(&["export", "--list", uid, "-o"])
+        .arg(&file)
+        .assert()
+        .success();
+    let copy = Env::new();
+    copy.run(&["import"])
+        .arg(&file)
+        .assert()
+        .success()
+        .stdout("added 2, replaced 0, skipped 0, failed 0, lists 1\n");
+    copy.run(&["lists"])
+        .assert()
+        .success()
+        .stdout(format!("{uid}\tFamilie\t2\n"));
+
+    // A full export has the lists only with --with-lists.
+    let count = |args: &[&str]| stdout(&mut env.run(args)).matches("BEGIN:VCARD").count();
+    assert_eq!(count(&["export"]), 9);
+    assert_eq!(count(&["export", "--with-lists"]), 10);
+
+    env.run(&["lists", "rename", "Familie", "Familie Müller"])
+        .assert()
+        .success();
+    env.run(&["lists", "remove", uid, JUERGEN])
+        .assert()
+        .success()
+        .stdout("removed 1\n");
+    let json: serde_json::Value =
+        serde_json::from_str(&stdout(&mut env.run(&["lists", "--json"]))).expect("json");
+    assert_eq!(json[0]["name"], "Familie Müller");
+    assert_eq!(json[0]["members"], serde_json::json!([ANNA]));
+
+    env.run(&["lists", "delete", "familie müller"])
+        .assert()
+        .success();
+    env.run(&["lists"]).assert().success().stdout("");
+    assert_eq!(env.contacts().len(), 9, "contacts stay");
+}

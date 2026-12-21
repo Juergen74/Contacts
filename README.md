@@ -51,7 +51,10 @@ contacts-cli import ~/Downloads/Contacts.vcf
 contacts-cli list
 contacts-cli search müller
 contacts-cli lookup "030 555-0100"            # prints the name, exit status 1 if unknown
-contacts-cli export --v3 -o ~/Contacts-backup.vcf
+contacts-cli export --v3 --with-lists -o ~/Contacts-backup.vcf
+contacts-cli lists create Familie              # lists (groups), like on the Mac
+contacts-cli lists add Familie <UID>...
+contacts-cli list --in Familie
 ```
 
 `man contacts-cli` has the details. All tools accept `--store DIR` to use another folder.

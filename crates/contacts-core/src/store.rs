@@ -1,4 +1,4 @@
-//! The contacts store: a folder of `.vcf` files, one contact per file.
+//! The contacts store: a folder of `.vcf` files, one contact or list per file.
 
 use std::collections::HashMap;
 use std::fs;
@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use vcard_lite::{parse, write_all, write_v4, Version};
 
 use crate::fsutil::{create_private_dir, sync_dir, write_atomic};
+use crate::group::{is_group_card, Group};
 use crate::model::Contact;
 
 /// Errors of store operations.
@@ -33,6 +34,12 @@ pub enum StoreError {
     /// No contact has this UID.
     #[error("no contact with UID {0:?}")]
     NotFound(String),
+    /// No list has this UID.
+    #[error("no list with UID {0:?}")]
+    ListNotFound(String),
+    /// A list needs a name.
+    #[error("a list needs a name")]
+    EmptyListName,
     /// A contact without UID cannot be saved.
     #[error("contact has no UID")]
     MissingUid,
@@ -83,6 +90,76 @@ pub struct ImportReport {
     pub skipped: Vec<String>,
     /// One message per card (or file) that failed.
     pub failed: Vec<String>,
+    /// UIDs of the lists (group cards) that were imported, new or replaced. They
+    /// are not counted in `added`, `replaced` or `skipped`.
+    pub lists: Vec<String>,
+}
+
+/// Everything in the store folder, from [`Store::load`].
+#[derive(Debug, Clone, Default)]
+pub struct Loaded {
+    /// The contacts, in store order.
+    pub contacts: Vec<Contact>,
+    /// The lists, in store order. Members that are not in `contacts` are left out
+    /// (they are dropped from the file at the list's next save).
+    pub groups: Vec<Group>,
+    /// Files and cards that could not be loaded.
+    pub errors: Vec<LoadError>,
+}
+
+impl Loaded {
+    /// The list with this UID.
+    pub fn group(&self, uid: &str) -> Option<&Group> {
+        self.groups.iter().find(|g| g.uid == uid)
+    }
+
+    /// The lists a contact is in, in store order.
+    pub fn groups_of<'a>(&'a self, contact_uid: &'a str) -> impl Iterator<Item = &'a Group> + 'a {
+        self.groups.iter().filter(move |g| g.contains(contact_uid))
+    }
+
+    /// The contacts of a list, in store order.
+    pub fn members<'a>(&'a self, group: &'a Group) -> impl Iterator<Item = &'a Contact> + 'a {
+        self.contacts.iter().filter(move |c| group.contains(&c.uid))
+    }
+}
+
+/// One card of a store file: a contact or a list.
+#[derive(Debug, Clone)]
+enum Card {
+    Contact(Box<Contact>),
+    Group(Group),
+}
+
+impl Card {
+    fn from_vcard(card: &vcard_lite::VCard) -> Card {
+        if is_group_card(card) {
+            Card::Group(Group::from_vcard(card))
+        } else {
+            Card::Contact(Box::new(Contact::from_vcard(card)))
+        }
+    }
+
+    fn uid(&self) -> &str {
+        match self {
+            Card::Contact(c) => &c.uid,
+            Card::Group(g) => &g.uid,
+        }
+    }
+
+    fn set_uid(&mut self, uid: String) {
+        match self {
+            Card::Contact(c) => c.uid = uid,
+            Card::Group(g) => g.uid = uid,
+        }
+    }
+
+    fn to_vcard(&self) -> vcard_lite::VCard {
+        match self {
+            Card::Contact(c) => c.to_vcard(),
+            Card::Group(g) => g.to_vcard(),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -90,6 +167,8 @@ struct Entry {
     path: PathBuf,
     /// The file holds more than one card (only files put there by hand).
     shared: bool,
+    /// The card is a list, not a contact.
+    group: bool,
 }
 
 /// The store folder. Use one `Store` per process; it remembers which file holds
@@ -152,20 +231,20 @@ fn derived_uid(path: &Path, index: usize, count: usize) -> String {
     }
 }
 
-/// Reads one file into contacts (UIDs filled in).
-fn read_file(path: &Path) -> Result<Vec<Contact>, String> {
+/// Reads one file into contacts and lists (UIDs filled in).
+fn read_file(path: &Path) -> Result<Vec<Card>, String> {
     let bytes = fs::read(path).map_err(|e| e.to_string())?;
     let cards = parse(&bytes).map_err(|e| e.to_string())?;
     let count = cards.len();
     Ok(cards
         .iter()
         .enumerate()
-        .map(|(i, card)| {
-            let mut contact = Contact::from_vcard(card);
-            if contact.uid.is_empty() {
-                contact.uid = derived_uid(path, i, count);
+        .map(|(i, vcard)| {
+            let mut card = Card::from_vcard(vcard);
+            if card.uid().is_empty() {
+                card.set_uid(derived_uid(path, i, count));
             }
-            contact
+            card
         })
         .collect())
 }
@@ -220,11 +299,20 @@ impl Store {
         self.entries.get(uid).is_some_and(|e| e.shared)
     }
 
-    /// Loads every contact: all `*.vcf` files in the folder (not hidden files, not
-    /// subfolders), sorted by file name, cards in file order. A file that cannot be
-    /// read is reported and skipped; so is a card whose UID an earlier file already has.
+    /// Loads every contact (not the lists): see [`Store::load`].
     pub fn load_all(&mut self) -> (Vec<Contact>, Vec<LoadError>) {
+        let loaded = self.load();
+        (loaded.contacts, loaded.errors)
+    }
+
+    /// Loads every contact and list: all `*.vcf` files in the folder (not hidden
+    /// files, not subfolders), sorted by file name, cards in file order. Group cards
+    /// (`KIND:group`, `X-ADDRESSBOOKSERVER-KIND:group`) are lists, every other card
+    /// is a contact. A file that cannot be read is reported and skipped; so is a
+    /// card whose UID an earlier file already has.
+    pub fn load(&mut self) -> Loaded {
         let mut contacts = Vec::new();
+        let mut groups: Vec<Group> = Vec::new();
         let mut errors = Vec::new();
         self.entries.clear();
         self.indexed = true;
@@ -241,7 +329,11 @@ impl Store {
                     path: self.dir.clone(),
                     message: e.to_string(),
                 });
-                return (contacts, errors);
+                return Loaded {
+                    contacts,
+                    groups,
+                    errors,
+                };
             }
         };
         files.sort();
@@ -250,32 +342,45 @@ impl Store {
             match read_file(&path) {
                 Ok(cards) => {
                     let shared = cards.len() > 1;
-                    for contact in cards {
-                        if let Some(first) = self.entries.get(&contact.uid) {
+                    for card in cards {
+                        if let Some(first) = self.entries.get(card.uid()) {
                             errors.push(LoadError {
                                 path: path.clone(),
                                 message: format!(
                                     "UID {:?} is already used by {}; card skipped",
-                                    contact.uid,
+                                    card.uid(),
                                     first.path.display()
                                 ),
                             });
                             continue;
                         }
                         self.entries.insert(
-                            contact.uid.clone(),
+                            card.uid().to_owned(),
                             Entry {
                                 path: path.clone(),
                                 shared,
+                                group: matches!(card, Card::Group(_)),
                             },
                         );
-                        contacts.push(contact);
+                        match card {
+                            Card::Contact(contact) => contacts.push(*contact),
+                            Card::Group(group) => groups.push(group),
+                        }
                     }
                 }
                 Err(message) => errors.push(LoadError { path, message }),
             }
         }
-        (contacts, errors)
+        let known: std::collections::HashSet<&str> =
+            contacts.iter().map(|c| c.uid.as_str()).collect();
+        for group in &mut groups {
+            group.members.retain(|m| known.contains(m.as_str()));
+        }
+        Loaded {
+            contacts,
+            groups,
+            errors,
+        }
     }
 
     fn ensure_indexed(&mut self) {
@@ -307,31 +412,51 @@ impl Store {
     /// fsync, rename, fsync of the folder). A contact that was in a hand-made file
     /// with several cards moves to its own file.
     pub fn save(&mut self, contact: &Contact) -> Result<PathBuf, StoreError> {
-        if contact.uid.trim().is_empty() {
+        self.save_card(&contact.uid, &contact.to_vcard(), false)
+    }
+
+    /// Saves a list (group card) in its own file, like [`Store::save`].
+    pub fn save_group(&mut self, group: &Group) -> Result<PathBuf, StoreError> {
+        self.save_card(&group.uid, &group.to_vcard(), true)
+    }
+
+    fn save_card(
+        &mut self,
+        uid: &str,
+        card: &vcard_lite::VCard,
+        group: bool,
+    ) -> Result<PathBuf, StoreError> {
+        if uid.trim().is_empty() {
             return Err(StoreError::MissingUid);
         }
         self.ensure_indexed();
-        let old = self.entries.get(&contact.uid).cloned();
+        let old = self.entries.get(uid).cloned();
         let path = match &old {
             Some(entry) if !entry.shared => entry.path.clone(),
-            _ => self.allocate_path(&contact.uid),
+            _ => self.allocate_path(uid),
         };
-        let text = write_v4(&contact.to_vcard());
+        let text = write_v4(card);
         write_atomic(&path, text.as_bytes()).map_err(io_error(&path))?;
         if let Some(entry) = old.filter(|e| e.shared) {
-            self.remove_from_shared(&entry.path, &contact.uid)?;
+            self.remove_from_shared(&entry.path, uid)?;
         }
         self.entries.insert(
-            contact.uid.clone(),
+            uid.to_owned(),
             Entry {
                 path: path.clone(),
                 shared: false,
+                group,
             },
         );
         Ok(path)
     }
 
-    /// Deletes a contact's file.
+    /// Whether this UID is a list (as of the last load or save).
+    pub fn is_group(&self, uid: &str) -> bool {
+        self.entries.get(uid).is_some_and(|e| e.group)
+    }
+
+    /// Deletes a contact's (or list's) file.
     pub fn delete(&mut self, uid: &str) -> Result<(), StoreError> {
         self.ensure_indexed();
         let entry = self
@@ -352,22 +477,22 @@ impl Store {
     /// Rewrites a multi-card file without the card `uid`. The remaining cards get
     /// their (possibly derived) UIDs written into the file so they stay stable.
     fn remove_from_shared(&mut self, path: &Path, uid: &str) -> Result<(), StoreError> {
-        let rest: Vec<Contact> = read_file(path)
+        let rest: Vec<Card> = read_file(path)
             .map_err(|message| StoreError::Io {
                 path: path.to_owned(),
                 source: io::Error::other(message),
             })?
             .into_iter()
-            .filter(|c| c.uid != uid)
+            .filter(|c| c.uid() != uid)
             .collect();
         if rest.is_empty() {
             fs::remove_file(path).map_err(io_error(path))?;
             return sync_dir(&self.dir).map_err(io_error(&self.dir));
         }
-        let cards: Vec<_> = rest.iter().map(Contact::to_vcard).collect();
+        let cards: Vec<_> = rest.iter().map(Card::to_vcard).collect();
         write_atomic(path, write_all(&cards, Version::V4).as_bytes()).map_err(io_error(path))?;
         if rest.len() == 1 {
-            if let Some(entry) = self.entries.get_mut(&rest[0].uid) {
+            if let Some(entry) = self.entries.get_mut(rest[0].uid()) {
                 entry.shared = false;
             }
         }
@@ -375,7 +500,11 @@ impl Store {
     }
 
     /// Imports a `.vcf` file (one or more cards). Cards without UID get a new one;
-    /// cards whose UID exists are handled by `on_conflict`.
+    /// cards whose UID exists are handled by `on_conflict`. Group cards in the file
+    /// become lists ([`ImportReport::lists`]); they are imported after the contacts,
+    /// so with [`OnConflict::KeepBoth`] they point to the contacts' new UIDs. A list
+    /// whose UID exists is replaced, except with [`OnConflict::Skip`].
+    /// `CATEGORIES` stay on the contacts and don't make lists.
     pub fn import(&mut self, bytes: &[u8], on_conflict: OnConflict) -> ImportReport {
         let mut report = ImportReport::default();
         let cards = match parse(bytes) {
@@ -386,7 +515,13 @@ impl Store {
             }
         };
         self.ensure_indexed();
+        let mut renamed: HashMap<String, String> = HashMap::new();
+        let mut groups = Vec::new();
         for card in &cards {
+            if is_group_card(card) {
+                groups.push(Group::from_vcard(card));
+                continue;
+            }
             let mut contact = Contact::from_vcard(card);
             if contact.uid.trim().is_empty() {
                 contact.uid = new_uid();
@@ -398,7 +533,8 @@ impl Store {
                     continue;
                 }
                 (true, OnConflict::KeepBoth) => {
-                    contact.uid = new_uid();
+                    let old = std::mem::replace(&mut contact.uid, new_uid());
+                    renamed.insert(old, contact.uid.clone());
                     &mut report.added
                 }
                 (true, OnConflict::Replace) => &mut report.replaced,
@@ -409,11 +545,32 @@ impl Store {
                 Err(e) => report.failed.push(format!("{}: {e}", contact.uid)),
             }
         }
+        for mut group in groups {
+            if group.uid.trim().is_empty() {
+                group.uid = new_uid();
+            }
+            for member in &mut group.members {
+                if let Some(new) = renamed.get(member) {
+                    member.clone_from(new);
+                }
+            }
+            match self.entries.get(&group.uid).map(|e| e.group) {
+                Some(_) if on_conflict == OnConflict::Skip => continue,
+                // A contact has this UID: keep both.
+                Some(false) => group.uid = new_uid(),
+                _ => {}
+            }
+            match self.save_group(&group) {
+                Ok(_) => report.lists.push(group.uid),
+                Err(e) => report.failed.push(format!("{}: {e}", group.uid)),
+            }
+        }
         report
     }
 
     /// Exports contacts as one multi-card `.vcf` text: the given UIDs in that
-    /// order, or every contact in store order when `uids` is empty.
+    /// order, or every contact in store order when `uids` is empty. Lists are not
+    /// part of it (see [`crate::export_groups`]).
     pub fn export(&mut self, uids: &[String], version: Version) -> Result<String, StoreError> {
         let (contacts, _) = self.load_all();
         let selected: Vec<&Contact> = if uids.is_empty() {
@@ -441,6 +598,7 @@ impl Store {
         self.ensure_indexed();
         let mut uids: Vec<String> = cards
             .iter()
+            .filter(|card| !is_group_card(card))
             .map(|card| Contact::from_vcard(card).uid)
             .filter(|uid| !uid.trim().is_empty() && self.entries.contains_key(uid))
             .collect();
