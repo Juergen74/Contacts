@@ -24,6 +24,11 @@ Delete several contacts (M10):
   hidden `.trash/` folder in the contacts folder and go to the desktop trash at the
   next start.
 
+Contact card:
+
+- A call button next to every phone number and a mail button next to every email
+  address, like "Show on Map" next to addresses.
+
 - **Contacts window** (GTK 4, libadwaita): list with sections and search, Apple-style
   contact card, editing with custom labels, photos and birthdays without year, new and
   delete (to the trash), My Card, multi-selection, drag and drop, keyboard shortcuts,

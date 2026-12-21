@@ -1,6 +1,6 @@
 //! Turns a [`Card`] into widgets for the card pane.
 
-use crate::card::{Card, CardRow, RowAction};
+use crate::card::{Card, CardRow, RowAction, RowButtonKind};
 use adw::prelude::*;
 use contacts_core::Photo;
 use gettextrs::gettext;
@@ -147,16 +147,21 @@ fn row_widget(row: &CardRow) -> gtk::Widget {
         let uri = uri.clone();
         widget.connect_activated(move |w| launch_uri(w, &uri));
     }
-    if let Some(url) = &row.map_url {
-        let map = gtk::Button::from_icon_name("mark-location-symbolic");
-        map.set_valign(gtk::Align::Center);
-        map.add_css_class("flat");
-        let tip = gettext("Show on Map");
-        map.set_tooltip_text(Some(&tip));
-        map.update_property(&[gtk::accessible::Property::Label(&tip)]);
-        let url = url.clone();
-        map.connect_clicked(move |b| launch_uri(b, &url));
-        widget.add_suffix(&map);
+    if let Some(extra) = &row.button {
+        let (icon, tip, name) = match extra.kind {
+            RowButtonKind::Call => ("call-start-symbolic", gettext("Call"), "row-call"),
+            RowButtonKind::Mail => ("mail-unread-symbolic", gettext("Send Email"), "row-mail"),
+            RowButtonKind::Map => ("mark-location-symbolic", gettext("Show on Map"), "row-map"),
+        };
+        let button = gtk::Button::from_icon_name(icon);
+        button.set_widget_name(name);
+        button.set_valign(gtk::Align::Center);
+        button.add_css_class("flat");
+        button.set_tooltip_text(Some(&tip));
+        button.update_property(&[gtk::accessible::Property::Label(&tip)]);
+        let uri = extra.uri.clone();
+        button.connect_clicked(move |b| launch_uri(b, &uri));
+        widget.add_suffix(&button);
     }
     let copy = gtk::Button::from_icon_name("edit-copy-symbolic");
     copy.set_valign(gtk::Align::Center);

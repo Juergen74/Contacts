@@ -20,7 +20,7 @@ msgstr ""
 #: crates/contacts-app/data/gtk/help-overlay.ui:12
 #: crates/contacts-app/src/transfer.rs:226
 #: crates/contacts-app/src/ui/window.blp:6
-#: crates/contacts-app/src/window.rs:2147
+#: crates/contacts-app/src/window.rs:2146
 msgid "Contacts"
 msgstr ""
 
@@ -87,69 +87,69 @@ msgstr ""
 msgid "Quit"
 msgstr ""
 
-#: crates/contacts-app/src/card.rs:66
+#: crates/contacts-app/src/card.rs:93
 msgid "mobile"
 msgstr ""
 
-#: crates/contacts-app/src/card.rs:67
+#: crates/contacts-app/src/card.rs:94
 msgid "iPhone"
 msgstr ""
 
-#: crates/contacts-app/src/card.rs:68
+#: crates/contacts-app/src/card.rs:95
 msgid "home"
 msgstr ""
 
-#: crates/contacts-app/src/card.rs:69
+#: crates/contacts-app/src/card.rs:96
 msgid "work"
 msgstr ""
 
-#: crates/contacts-app/src/card.rs:70
+#: crates/contacts-app/src/card.rs:97
 msgid "main"
 msgstr ""
 
-#: crates/contacts-app/src/card.rs:71
+#: crates/contacts-app/src/card.rs:98
 msgid "home fax"
 msgstr ""
 
-#: crates/contacts-app/src/card.rs:72
+#: crates/contacts-app/src/card.rs:99
 msgid "work fax"
 msgstr ""
 
-#: crates/contacts-app/src/card.rs:73
+#: crates/contacts-app/src/card.rs:100
 msgid "pager"
 msgstr ""
 
-#: crates/contacts-app/src/card.rs:74
+#: crates/contacts-app/src/card.rs:101
 msgid "other"
 msgstr ""
 
-#: crates/contacts-app/src/card.rs:76
+#: crates/contacts-app/src/card.rs:103
 msgid "homepage"
 msgstr ""
 
-#: crates/contacts-app/src/card.rs:77
+#: crates/contacts-app/src/card.rs:104
 msgid "anniversary"
 msgstr ""
 
 #. Translators: date format with year, see GLib's g_date_time_format().
-#: crates/contacts-app/src/card.rs:148
+#: crates/contacts-app/src/card.rs:175
 msgid "%B %-e, %Y"
 msgstr ""
 
 #. Translators: date format without year (birthdays), see g_date_time_format().
-#: crates/contacts-app/src/card.rs:151
+#: crates/contacts-app/src/card.rs:178
 msgid "%B %-e"
 msgstr ""
 
-#: crates/contacts-app/src/card.rs:262 crates/contacts-app/src/edit_view.rs:770
+#: crates/contacts-app/src/card.rs:292 crates/contacts-app/src/edit_view.rs:770
 msgid "birthday"
 msgstr ""
 
-#: crates/contacts-app/src/card.rs:286
+#: crates/contacts-app/src/card.rs:316
 msgid "note"
 msgstr ""
 
-#: crates/contacts-app/src/card.rs:305
+#: crates/contacts-app/src/card.rs:335
 msgid "categories"
 msgstr ""
 
@@ -178,19 +178,27 @@ msgstr ""
 msgid "copy"
 msgstr ""
 
+#: crates/contacts-app/src/card_view.rs:152
+msgid "Call"
+msgstr ""
+
+#: crates/contacts-app/src/card_view.rs:153
+msgid "Send Email"
+msgstr ""
+
 #: crates/contacts-app/src/card_view.rs:154
 msgid "Show on Map"
 msgstr ""
 
-#: crates/contacts-app/src/card_view.rs:164
+#: crates/contacts-app/src/card_view.rs:169
 msgid "Copy"
 msgstr ""
 
-#: crates/contacts-app/src/card_view.rs:183
+#: crates/contacts-app/src/card_view.rs:188
 msgid "No app found to open this link"
 msgstr ""
 
-#: crates/contacts-app/src/card_view.rs:192
+#: crates/contacts-app/src/card_view.rs:197
 msgid "Copied to clipboard"
 msgstr ""
 
@@ -344,13 +352,13 @@ msgid "e.g. holiday home"
 msgstr ""
 
 #: crates/contacts-app/src/edit_view.rs:674
-#: crates/contacts-app/src/lists.rs:583 crates/contacts-app/src/lists.rs:882
+#: crates/contacts-app/src/lists.rs:588 crates/contacts-app/src/lists.rs:891
 #: crates/contacts-app/src/ui/window.blp:236
-#: crates/contacts-app/src/window.rs:1244
-#: crates/contacts-app/src/window.rs:1322
-#: crates/contacts-app/src/window.rs:1732
-#: crates/contacts-app/src/window.rs:1741
-#: crates/contacts-app/src/window.rs:1982
+#: crates/contacts-app/src/window.rs:1243
+#: crates/contacts-app/src/window.rs:1321
+#: crates/contacts-app/src/window.rs:1731
+#: crates/contacts-app/src/window.rs:1740
+#: crates/contacts-app/src/window.rs:1981
 msgid "Cancel"
 msgstr ""
 
@@ -423,124 +431,123 @@ msgstr ""
 msgid "Note"
 msgstr ""
 
-#: crates/contacts-app/src/lists.rs:52
+#: crates/contacts-app/src/lists.rs:53
 msgid "Rename"
 msgstr ""
 
-#: crates/contacts-app/src/lists.rs:53
+#: crates/contacts-app/src/lists.rs:54
 msgid "Export List…"
 msgstr ""
 
-#: crates/contacts-app/src/lists.rs:56
+#: crates/contacts-app/src/lists.rs:57
 msgid "Delete List…"
 msgstr ""
 
-#: crates/contacts-app/src/lists.rs:380
+#: crates/contacts-app/src/lists.rs:382
 #: crates/contacts-app/src/ui/window.blp:61
 #: crates/contacts-app/src/ui/window.blp:100
 msgid "All Contacts"
 msgstr ""
 
-#: crates/contacts-app/src/lists.rs:433
+#: crates/contacts-app/src/lists.rs:435
 msgid "The list could not be created"
 msgstr ""
 
-#: crates/contacts-app/src/lists.rs:449 crates/contacts-app/src/lists.rs:462
+#: crates/contacts-app/src/lists.rs:451 crates/contacts-app/src/lists.rs:464
 msgid "Untitled List"
 msgstr ""
 
 #. Translators: {} is a list name.
-#: crates/contacts-app/src/lists.rs:551
+#: crates/contacts-app/src/lists.rs:556
 msgid "There is already a list named “{}”"
 msgstr ""
 
-#: crates/contacts-app/src/lists.rs:562
+#: crates/contacts-app/src/lists.rs:567
 msgid "The list could not be renamed"
 msgstr ""
 
 #. Translators: {} is a list name.
-#: crates/contacts-app/src/lists.rs:577
+#: crates/contacts-app/src/lists.rs:582
 msgid "Delete the List “{}”?"
 msgstr ""
 
-#: crates/contacts-app/src/lists.rs:580
+#: crates/contacts-app/src/lists.rs:585
 msgid "Its contacts stay in All Contacts."
 msgstr ""
 
-#: crates/contacts-app/src/lists.rs:584 crates/contacts-app/src/lists.rs:883
-#: crates/contacts-app/src/window.rs:1323
+#: crates/contacts-app/src/lists.rs:589 crates/contacts-app/src/lists.rs:892
+#: crates/contacts-app/src/window.rs:1322
 msgid "Delete"
 msgstr ""
 
-#: crates/contacts-app/src/lists.rs:617
+#: crates/contacts-app/src/lists.rs:622
 msgid "The list could not be deleted"
 msgstr ""
 
 #. Translators: {} is a list name.
-#: crates/contacts-app/src/lists.rs:626
+#: crates/contacts-app/src/lists.rs:631
 msgid "List “{}” deleted"
 msgstr ""
 
-#: crates/contacts-app/src/lists.rs:627 crates/contacts-app/src/lists.rs:828
-#: crates/contacts-app/src/window.rs:1429
+#: crates/contacts-app/src/lists.rs:632 crates/contacts-app/src/lists.rs:836
+#: crates/contacts-app/src/window.rs:1428
 msgid "Undo"
 msgstr ""
 
-#: crates/contacts-app/src/lists.rs:644
+#: crates/contacts-app/src/lists.rs:649
 msgid "The list could not be restored"
 msgstr ""
 
-#: crates/contacts-app/src/lists.rs:674
+#: crates/contacts-app/src/lists.rs:679
 msgid "This list has no contacts"
 msgstr ""
 
-#: crates/contacts-app/src/lists.rs:695
+#: crates/contacts-app/src/lists.rs:700
 msgid "The contacts could not be added to the list"
 msgstr ""
 
 #. Translators: {} is a list name.
-#: crates/contacts-app/src/lists.rs:716
+#: crates/contacts-app/src/lists.rs:721
 msgid "Already in “{}”"
 msgstr ""
 
 #. Translators: {name} is a contact's name, {list} a list name.
-#: crates/contacts-app/src/lists.rs:721
+#: crates/contacts-app/src/lists.rs:729
 msgid "{name} added to “{list}”"
 msgstr ""
 
-#: crates/contacts-app/src/lists.rs:729
+#: crates/contacts-app/src/lists.rs:737
 msgid "{n} contact added to “{list}”"
 msgid_plural "{n} contacts added to “{list}”"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/contacts-app/src/lists.rs:797
+#: crates/contacts-app/src/lists.rs:805
 msgid "The contacts could not be removed from the list"
 msgstr ""
 
 #. Translators: {name} is a contact's name, {list} a list name.
-#: crates/contacts-app/src/lists.rs:814
+#: crates/contacts-app/src/lists.rs:822
 msgid "{name} removed from “{list}”"
 msgstr ""
 
-#: crates/contacts-app/src/lists.rs:819
+#: crates/contacts-app/src/lists.rs:827
 msgid "{n} contact removed from “{list}”"
 msgid_plural "{n} contacts removed from “{list}”"
 msgstr[0] ""
 msgstr[1] ""
 
-#. Translators: {name} is a contact's name, {list} a list name.
-#: crates/contacts-app/src/lists.rs:860
+#: crates/contacts-app/src/lists.rs:869
 msgid "Remove “{name}” from “{list}”?"
 msgstr ""
 
-#: crates/contacts-app/src/lists.rs:866
+#: crates/contacts-app/src/lists.rs:875
 msgid "Remove {n} contact from “{list}”?"
 msgid_plural "Remove {n} contacts from “{list}”?"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/contacts-app/src/lists.rs:876
+#: crates/contacts-app/src/lists.rs:885
 msgid ""
 "Remove from List keeps the contact in All Contacts. Delete removes it from "
 "Contacts and every list."
@@ -550,34 +557,34 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/contacts-app/src/lists.rs:884 crates/contacts-app/src/lists.rs:934
+#: crates/contacts-app/src/lists.rs:893 crates/contacts-app/src/lists.rs:944
 #: crates/contacts-app/src/ui/window.blp:304
 msgid "Remove from List"
 msgstr ""
 
-#: crates/contacts-app/src/lists.rs:927
+#: crates/contacts-app/src/lists.rs:936
 msgid "Add to List"
 msgstr ""
 
-#: crates/contacts-app/src/lists.rs:930
+#: crates/contacts-app/src/lists.rs:939
 msgid "New List from Selection"
 msgstr ""
 
-#: crates/contacts-app/src/lists.rs:938
+#: crates/contacts-app/src/lists.rs:950
 #: crates/contacts-app/src/ui/window.blp:367
 msgid "Export vCard…"
 msgstr ""
 
-#: crates/contacts-app/src/lists.rs:942
+#: crates/contacts-app/src/lists.rs:954
 msgid "Delete Contacts…"
 msgstr ""
 
-#: crates/contacts-app/src/lists.rs:944
+#: crates/contacts-app/src/lists.rs:956
 #: crates/contacts-app/src/ui/window.blp:374
 msgid "Delete Contact…"
 msgstr ""
 
-#: crates/contacts-app/src/main.rs:182 crates/contacts-app/src/window.rs:2099
+#: crates/contacts-app/src/main.rs:182 crates/contacts-app/src/window.rs:2098
 msgid "Contact not found"
 msgstr ""
 
@@ -679,7 +686,7 @@ msgid "{}: no contacts found"
 msgstr ""
 
 #: crates/contacts-app/src/transfer.rs:131
-#: crates/contacts-app/src/window.rs:1770
+#: crates/contacts-app/src/window.rs:1769
 msgid "Imported Contacts"
 msgstr ""
 
@@ -783,7 +790,7 @@ msgid "Cannot Open Contacts"
 msgstr ""
 
 #: crates/contacts-app/src/ui/window.blp:224
-#: crates/contacts-app/src/window.rs:795
+#: crates/contacts-app/src/window.rs:794
 msgid "Contact"
 msgstr ""
 
@@ -816,7 +823,7 @@ msgid "No Contact Selected"
 msgstr ""
 
 #: crates/contacts-app/src/ui/window.blp:295
-#: crates/contacts-app/src/window.rs:1983
+#: crates/contacts-app/src/window.rs:1982
 msgid "Export…"
 msgstr ""
 
@@ -849,113 +856,114 @@ msgid "About Contacts"
 msgstr ""
 
 #. Translators: {} is a number of selected contacts.
-#: crates/contacts-app/src/window.rs:788
+#: crates/contacts-app/src/window.rs:787
 msgid "{} Contact Selected"
 msgid_plural "{} Contacts Selected"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/contacts-app/src/window.rs:1107
+#: crates/contacts-app/src/window.rs:1106
 msgid "New Contact"
 msgstr ""
 
-#: crates/contacts-app/src/window.rs:1169
+#: crates/contacts-app/src/window.rs:1168
 msgid "A contact needs a name, a company, a phone number or an email address"
 msgstr ""
 
-#: crates/contacts-app/src/window.rs:1185
+#: crates/contacts-app/src/window.rs:1184
 msgid "The contact could not be saved"
 msgstr ""
 
-#: crates/contacts-app/src/window.rs:1212
+#: crates/contacts-app/src/window.rs:1211
 msgid "Discard Changes?"
 msgstr ""
 
-#: crates/contacts-app/src/window.rs:1213
+#: crates/contacts-app/src/window.rs:1212
 msgid "Your changes to this contact will be lost."
 msgstr ""
 
-#: crates/contacts-app/src/window.rs:1216
+#: crates/contacts-app/src/window.rs:1215
 msgid "Keep Editing"
 msgstr ""
 
-#: crates/contacts-app/src/window.rs:1217
-#: crates/contacts-app/src/window.rs:1245
+#: crates/contacts-app/src/window.rs:1216
+#: crates/contacts-app/src/window.rs:1244
 msgid "Discard"
 msgstr ""
 
-#: crates/contacts-app/src/window.rs:1240
+#: crates/contacts-app/src/window.rs:1239
 msgid "Save Changes?"
 msgstr ""
 
-#: crates/contacts-app/src/window.rs:1241
+#: crates/contacts-app/src/window.rs:1240
 msgid "The contact you are editing has unsaved changes."
 msgstr ""
 
-#: crates/contacts-app/src/window.rs:1246
+#: crates/contacts-app/src/window.rs:1245
 msgid "Save"
 msgstr ""
 
 #. Translators: {} is a number of contacts (always 2 or more).
-#: crates/contacts-app/src/window.rs:1286
+#: crates/contacts-app/src/window.rs:1285
 msgid "Delete {} contact?"
 msgid_plural "Delete {} contacts?"
 msgstr[0] ""
 msgstr[1] ""
 
 #. Translators: {} is the contact's name.
-#: crates/contacts-app/src/window.rs:1311
+#: crates/contacts-app/src/window.rs:1310
 msgid "Delete {}?"
 msgstr ""
 
-#: crates/contacts-app/src/window.rs:1319
+#: crates/contacts-app/src/window.rs:1318
 msgid "You can undo this right after deleting."
 msgstr ""
 
-#: crates/contacts-app/src/window.rs:1391
+#: crates/contacts-app/src/window.rs:1390
 msgid "The contacts could not be deleted"
 msgstr ""
 
 #. Translators: {} is the contact's name.
-#: crates/contacts-app/src/window.rs:1420
+#: crates/contacts-app/src/window.rs:1419
 msgid "{} deleted"
 msgstr ""
 
 #. Translators: {} is a number of contacts.
-#: crates/contacts-app/src/window.rs:1424
+#: crates/contacts-app/src/window.rs:1423
 msgid "{} contact deleted"
 msgid_plural "{} contacts deleted"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/contacts-app/src/window.rs:1443
+#: crates/contacts-app/src/window.rs:1442
 msgid "Some contacts could not be deleted"
 msgstr ""
 
-#: crates/contacts-app/src/window.rs:1485
+#: crates/contacts-app/src/window.rs:1484
 msgid "Some contacts could not be restored"
 msgstr ""
 
-#: crates/contacts-app/src/window.rs:1602
+#: crates/contacts-app/src/window.rs:1601
 msgid "vCard Files"
 msgstr ""
 
-#: crates/contacts-app/src/window.rs:1611
+#: crates/contacts-app/src/window.rs:1610
 msgid "Import Contacts"
 msgstr ""
 
-#: crates/contacts-app/src/window.rs:1612
-#: crates/contacts-app/src/window.rs:1742
+#: crates/contacts-app/src/window.rs:1611
+#: crates/contacts-app/src/window.rs:1741
 msgid "Import"
 msgstr ""
 
-#: crates/contacts-app/src/window.rs:1693
+#. Translators: {} is a number of contacts.
+#: crates/contacts-app/src/window.rs:1691
 msgid "Import {} Contact?"
 msgid_plural "Import {} Contacts?"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/contacts-app/src/window.rs:1697
+#: crates/contacts-app/src/window.rs:1696
 msgid ""
 "One of the imported contacts is already in Contacts. Replace it with the "
 "imported version?"
@@ -965,88 +973,88 @@ msgid_plural ""
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/contacts-app/src/window.rs:1706
+#: crates/contacts-app/src/window.rs:1705
 msgid "Add to a New List"
 msgstr ""
 
-#: crates/contacts-app/src/window.rs:1714
+#: crates/contacts-app/src/window.rs:1713
 msgid "List Name"
 msgstr ""
 
-#: crates/contacts-app/src/window.rs:1724
+#: crates/contacts-app/src/window.rs:1723
 msgid "One list per file, named after the file"
 msgstr ""
 
-#: crates/contacts-app/src/window.rs:1733
+#: crates/contacts-app/src/window.rs:1732
 msgid "Keep Both"
 msgstr ""
 
-#: crates/contacts-app/src/window.rs:1734
+#: crates/contacts-app/src/window.rs:1733
 msgid "Skip"
 msgstr ""
 
-#: crates/contacts-app/src/window.rs:1735
+#: crates/contacts-app/src/window.rs:1734
 msgid "Replace"
 msgstr ""
 
-#: crates/contacts-app/src/window.rs:1843
+#: crates/contacts-app/src/window.rs:1842
 msgid "Details"
 msgstr ""
 
-#: crates/contacts-app/src/window.rs:1857
+#: crates/contacts-app/src/window.rs:1856
 msgid "Import Problems"
 msgstr ""
 
-#: crates/contacts-app/src/window.rs:1873
+#: crates/contacts-app/src/window.rs:1872
 msgid "Close"
 msgstr ""
 
-#: crates/contacts-app/src/window.rs:1965
+#: crates/contacts-app/src/window.rs:1964
 msgid "Format"
 msgstr ""
 
-#: crates/contacts-app/src/window.rs:1973
+#: crates/contacts-app/src/window.rs:1972
 msgid "Include the List"
 msgstr ""
 
-#: crates/contacts-app/src/window.rs:1975
+#: crates/contacts-app/src/window.rs:1974
 msgid ""
 "Lets Contacts rebuild the list on import. Other apps may show it as an empty "
 "contact."
 msgstr ""
 
-#: crates/contacts-app/src/window.rs:2025
+#: crates/contacts-app/src/window.rs:2024
 msgid "Export Contacts"
 msgstr ""
 
-#: crates/contacts-app/src/window.rs:2026
+#: crates/contacts-app/src/window.rs:2025
 msgid "Export"
 msgstr ""
 
-#: crates/contacts-app/src/window.rs:2074
+#: crates/contacts-app/src/window.rs:2073
 msgid "{} contact exported"
 msgid_plural "{} contacts exported"
 msgstr[0] ""
 msgstr[1] ""
 
-#: crates/contacts-app/src/window.rs:2080
+#: crates/contacts-app/src/window.rs:2079
 msgid "The contacts could not be exported"
 msgstr ""
 
-#: crates/contacts-app/src/window.rs:2114
+#: crates/contacts-app/src/window.rs:2113
 msgid "The settings could not be saved"
 msgstr ""
 
-#: crates/contacts-app/src/window.rs:2153
+#: crates/contacts-app/src/window.rs:2152
 msgid ""
 "Your address book, modelled on Apple Contacts. It also tells the "
 "FritzMonitor call monitor who is calling."
 msgstr ""
 
-#: crates/contacts-app/src/window.rs:2157
+#: crates/contacts-app/src/window.rs:2156
 msgid "translator-credits"
 msgstr ""
 
-#: crates/contacts-app/src/window.rs:2258
+#: crates/contacts-app/src/window.rs:2257
 msgid "me"
 msgstr ""

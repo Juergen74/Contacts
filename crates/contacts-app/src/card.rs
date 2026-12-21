@@ -15,6 +15,32 @@ pub enum RowAction {
     Open(String),
 }
 
+/// Which button sits next to a row's value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowButtonKind {
+    /// Call the phone number (`tel:`).
+    Call,
+    /// Write an email (`mailto:`).
+    Mail,
+    /// Show the address on the map chosen in Preferences.
+    Map,
+}
+
+/// A button next to a row's value that opens a URI.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RowButton {
+    /// What the button does; decides its icon and tooltip.
+    pub kind: RowButtonKind,
+    /// The URI it opens.
+    pub uri: String,
+}
+
+impl RowButton {
+    fn new(kind: RowButtonKind, uri: String) -> Self {
+        Self { kind, uri }
+    }
+}
+
 /// One labeled value on the card.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CardRow {
@@ -24,8 +50,9 @@ pub struct CardRow {
     pub value: String,
     /// What a click on the row does.
     pub action: RowAction,
-    /// An extra button for addresses: OpenStreetMap search URL.
-    pub map_url: Option<String>,
+    /// The button next to the value: Call for phones, Mail for emails, Show on Map
+    /// for addresses.
+    pub button: Option<RowButton>,
     /// Text the copy button puts on the clipboard.
     pub copy_text: String,
 }
@@ -201,7 +228,7 @@ pub fn build_card(contact: &Contact, config: &Config) -> Card {
                 label: label_text(&p.label),
                 value: p.value.trim().to_owned(),
                 action: RowAction::Open(tel_uri(&p.value)),
-                map_url: None,
+                button: Some(RowButton::new(RowButtonKind::Call, tel_uri(&p.value))),
                 copy_text: p.value.trim().to_owned(),
             })
             .collect(),
@@ -216,7 +243,7 @@ pub fn build_card(contact: &Contact, config: &Config) -> Card {
                 label: label_text(&e.label),
                 value: e.value.trim().to_owned(),
                 action: RowAction::Open(mailto_uri(&e.value)),
-                map_url: None,
+                button: Some(RowButton::new(RowButtonKind::Mail, mailto_uri(&e.value))),
                 copy_text: e.value.trim().to_owned(),
             })
             .collect(),
@@ -231,7 +258,7 @@ pub fn build_card(contact: &Contact, config: &Config) -> Card {
                 label: label_text(&u.label),
                 value: u.value.trim().to_owned(),
                 action: RowAction::Open(web_uri(&u.value)),
-                map_url: None,
+                button: None,
                 copy_text: u.value.trim().to_owned(),
             })
             .collect(),
@@ -248,7 +275,10 @@ pub fn build_card(contact: &Contact, config: &Config) -> Card {
                     label: label_text(&a.label),
                     value: value.clone(),
                     action: RowAction::None,
-                    map_url: Some(map_url(&a.value, config.map_provider)),
+                    button: Some(RowButton::new(
+                        RowButtonKind::Map,
+                        map_url(&a.value, config.map_provider),
+                    )),
                     copy_text: value,
                 }
             })
@@ -262,7 +292,7 @@ pub fn build_card(contact: &Contact, config: &Config) -> Card {
             label: gettext("birthday"),
             value: value.clone(),
             action: RowAction::None,
-            map_url: None,
+            button: None,
             copy_text: value,
         });
     }
@@ -272,7 +302,7 @@ pub fn build_card(contact: &Contact, config: &Config) -> Card {
             label: label_text(&date.label),
             value: value.clone(),
             action: RowAction::None,
-            map_url: None,
+            button: None,
             copy_text: value,
         });
     }
@@ -286,7 +316,7 @@ pub fn build_card(contact: &Contact, config: &Config) -> Card {
                 label: gettext("note"),
                 value: note.to_owned(),
                 action: RowAction::None,
-                map_url: None,
+                button: None,
                 copy_text: note.to_owned(),
             }],
         );
@@ -305,7 +335,7 @@ pub fn build_card(contact: &Contact, config: &Config) -> Card {
                 label: gettext("categories"),
                 value: value.clone(),
                 action: RowAction::None,
-                map_url: None,
+                button: None,
                 copy_text: value,
             }],
         );
@@ -454,7 +484,26 @@ mod tests {
             phones[0].action,
             RowAction::Open("tel:+491515550101".into())
         );
+        assert_eq!(
+            phones[0].button,
+            Some(RowButton {
+                kind: RowButtonKind::Call,
+                uri: "tel:+491515550101".into()
+            })
+        );
         assert_eq!(phones[1].label, "home");
+        assert_eq!(
+            card.sections[1].rows[0].button,
+            Some(RowButton {
+                kind: RowButtonKind::Mail,
+                uri: "mailto:j@example.org".into()
+            })
+        );
+        // URLs, dates, note and categories get no extra button.
+        for section in &card.sections[4..] {
+            assert!(section.rows.iter().all(|r| r.button.is_none()));
+        }
+        assert_eq!(card.sections[2].rows[0].button, None);
         // The preferred phone wins for the Call button.
         assert_eq!(card.call_uri.as_deref(), Some("tel:0305550100"));
         assert_eq!(card.mail_uri.as_deref(), Some("mailto:j@example.org"));
@@ -471,8 +520,8 @@ mod tests {
             "Musterstr. 1\nHaus B\n10115 Berlin\nDeutschland"
         );
         assert_eq!(
-            address.map_url.as_deref(),
-            Some("https://www.openstreetmap.org/search?query=Musterstr.%201%2C%20Haus%20B%2C%2010115%20Berlin%2C%20Deutschland")
+            address.button.as_ref().map(|b| (b.kind, b.uri.as_str())),
+            Some((RowButtonKind::Map, "https://www.openstreetmap.org/search?query=Musterstr.%201%2C%20Haus%20B%2C%2010115%20Berlin%2C%20Deutschland"))
         );
         let google = Config {
             map_provider: MapProvider::Google,
@@ -480,8 +529,9 @@ mod tests {
         };
         assert_eq!(
             build_card(&sample(), &google).sections[3].rows[0]
-                .map_url
-                .as_deref(),
+                .button
+                .as_ref()
+                .map(|b| b.uri.as_str()),
             Some("https://www.google.com/maps/search/?api=1&query=Musterstr.%201%2C%20Haus%20B%2C%2010115%20Berlin%2C%20Deutschland")
         );
         let birthday = &card.sections[4].rows[0];
