@@ -32,8 +32,9 @@ key() {  # key NAME: writes $work/NAME.asc (secret) and $work/NAME.gpg (public)
 key good
 key other
 
-APT_SIGNING_KEY="$(cat "$work/good.asc")" APT_KEYRING_FILE="$work/good.gpg" \
-    "$here/build-repo.sh" "$work/debs" "$work/site"
+# Relative folders, as the workflow passes them.
+(cd "$work" && APT_SIGNING_KEY="$(cat good.asc)" APT_KEYRING_FILE="$work/good.gpg" \
+    "$here/build-repo.sh" debs site)
 for f in index.html .nojekyll contacts-linux-archive-keyring.gpg contacts-linux-archive-keyring.asc \
     "contacts-linux_latest_$APT_ARCH.deb" "dists/$APT_SUITE/InRelease" "dists/$APT_SUITE/Release.gpg"; do
     test -e "$work/site/$f" || { echo "missing $f" >&2; exit 1; }

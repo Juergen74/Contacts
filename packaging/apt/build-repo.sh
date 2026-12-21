@@ -48,6 +48,7 @@ fi
 
 rm -rf "$out"
 mkdir -p "$out/pool/$APT_COMPONENT" "$out/dists/$APT_SUITE/$APT_COMPONENT/binary-$APT_ARCH"
+out="$(cd "$out" && pwd)"  # absolute: the script changes into it below
 latest=""
 latest_version=""
 for deb in "${debs[@]}"; do
