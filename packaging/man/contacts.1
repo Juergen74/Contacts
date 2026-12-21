@@ -1,0 +1,36 @@
+.TH CONTACTS 1 "December 2026" "contacts-linux 0.1.0" "User Commands"
+.SH NAME
+contacts \- address book window modelled on Apple Contacts
+.SH SYNOPSIS
+.B contacts
+[\fB\-\-store\fR \fIDIR\fR] [\fB\-\-show\-contact\fR \fIUID\fR] [\fIFILE.vcf\fR ...]
+.SH DESCRIPTION
+.B contacts
+shows, searches and edits the contacts in the contacts folder, one vCard file per
+contact. vCard files given as arguments are imported, as when a .vcf file is opened
+from the file manager. If the window is already open, the running instance handles
+the request.
+.SH OPTIONS
+.TP
+.BI \-\-store " DIR"
+Use the contacts folder \fIDIR\fR instead of \fI~/.local/share/contacts\fR.
+.TP
+.BI \-\-show\-contact " UID"
+Select the contact with this UID.
+.SH ENVIRONMENT
+.TP
+.B CONTACTS_STORE
+Default for \fB\-\-store\fR.
+.TP
+.B CONTACTS_LOG
+Log filter, e.g. \fBdebug\fR.
+.SH FILES
+.TP
+.I ~/.local/share/contacts/
+The contacts, one .vcf file each.
+.TP
+.I ~/.config/contacts/config.toml
+Settings (sort order, country code, My Card).
+.SH SEE ALSO
+.BR contacts\-cli (1),
+.BR contactsd (1)

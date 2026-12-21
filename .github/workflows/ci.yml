@@ -23,13 +23,23 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev blueprint-compiler xvfb dbus gettext
+          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev blueprint-compiler xvfb dbus gettext \
+            locales desktop-file-utils appstream
+          sudo locale-gen de_DE.UTF-8
 
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
 
       - uses: Swatinem/rust-cache@v2
+
+      - name: Translations complete
+        run: po/check.sh
+
+      - name: Desktop file and AppStream metainfo
+        run: |
+          desktop-file-validate data/io.github.juergen74.Contacts.App.desktop
+          appstreamcli validate --no-net data/io.github.juergen74.Contacts.App.metainfo.xml
 
       - name: cargo fmt
         run: cargo fmt --all --check

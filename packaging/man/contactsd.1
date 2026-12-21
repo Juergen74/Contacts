@@ -1,0 +1,44 @@
+.TH CONTACTSD 1 "December 2026" "contacts-linux 0.1.0" "User Commands"
+.SH NAME
+contactsd \- caller-name lookup service for the contacts folder
+.SH SYNOPSIS
+.B contactsd
+[\fB\-\-store\fR \fIDIR\fR] [\fB\-\-address\fR \fIADDR\fR] [\fB\-\-replace\fR] [\fB\-v\fR]
+.SH DESCRIPTION
+.B contactsd
+serves the contacts on the D-Bus session bus as
+.B io.github.juergen74.Contacts
+(interface
+.BR io.github.juergen74.Contacts1 ),
+so that call monitors can show the caller's name. It watches the contacts folder and
+emits \fBContactsChanged\fR when it changes.
+.PP
+D-Bus starts the service on its first use. To start it at login instead, run
+.B systemctl \-\-user enable \-\-now contactsd
+.SH OPTIONS
+.TP
+.BI \-\-store " DIR"
+Serve the contacts folder \fIDIR\fR instead of \fI~/.local/share/contacts\fR.
+.TP
+.B \-\-session
+Connect to the session bus (the default).
+.TP
+.BI \-\-address " ADDR"
+Connect to the bus at this D-Bus address.
+.TP
+.B \-\-replace
+Take over the bus name from a running instance.
+.TP
+.B \-v, \-\-verbose
+Log more; repeat for even more.
+.SH SIGNALS
+.B SIGHUP
+reloads the contacts and \fI~/.config/contacts/config.toml\fR.
+.SH EXAMPLES
+.nf
+busctl \-\-user call io.github.juergen74.Contacts /io/github/juergen74/Contacts \e
+    io.github.juergen74.Contacts1 LookupNumber s "+49 30 5550123"
+.fi
+.SH SEE ALSO
+.BR contacts (1),
+.BR contacts\-cli (1)

@@ -1,0 +1,59 @@
+name: Release
+
+# Builds the .deb in the Ubuntu 24.04 container (packaging/build-release.sh: tests,
+# package, lintian, validators), installs it in a fresh container
+# (packaging/test-install.sh) and uploads it. On a v* tag it is also attached to the
+# GitHub release for that tag.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+  # Also on pull requests that change the packaging, so they are tested before merging.
+  pull_request:
+    paths:
+      - "packaging/**"
+      - "data/**"
+      - "po/**"
+      - ".github/workflows/release.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  deb:
+    name: Build and test the .deb
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Tag matches the version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)"
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match the workspace version $version" >&2
+            exit 1
+          fi
+
+      - name: Build release package
+        run: packaging/build-release.sh dist
+
+      - name: Install test
+        run: packaging/test-install.sh dist/contacts-linux_*_amd64.deb
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: contacts-linux-deb
+          path: dist/contacts-linux_*_amd64.deb
+          if-no-files-found: error
+
+      - name: Attach to the GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" \
+                 --notes "See CHANGELOG.md."
+          gh release upload "$GITHUB_REF_NAME" dist/contacts-linux_*_amd64.deb --clobber

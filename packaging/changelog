@@ -1,0 +1,6 @@
+contacts-linux (0.1.0) noble; urgency=medium
+
+  * First release: the contacts window, contacts-cli and the contactsd
+    caller-name lookup service, with a German translation.
+
+ -- Juergen74 <11347951+Juergen74@users.noreply.github.com>  Mon, 21 Dec 2026 01:00:00 +0100

@@ -24,7 +24,8 @@ use window::ContactsWindow;
 pub const APP_ID: &str = "io.github.juergen74.Contacts.App";
 /// The gettext domain.
 const GETTEXT_DOMAIN: &str = "contacts";
-/// Where compiled translations are installed (overridable at build time).
+/// Where compiled translations are installed (overridable at build time, and at run
+/// time with the environment variable `CONTACTS_LOCALEDIR`, which the tests use).
 const LOCALEDIR: &str = match option_env!("CONTACTS_LOCALEDIR") {
     Some(dir) => dir,
     None => "/usr/share/locale",
@@ -137,6 +138,14 @@ fn handle_command_line(
         });
     let show_contact = options.lookup::<String>("show-contact").ok().flatten();
     let smoke_test = options.contains("smoke-test");
+    // Remaining arguments are .vcf files to import (the desktop file's `%F`, e.g. a
+    // double-click on a .vcf in the file manager). The first argument is the program.
+    let files: Vec<gio::File> = cmdline
+        .arguments()
+        .iter()
+        .skip(1)
+        .map(|arg| cmdline.create_file_for_arg(arg))
+        .collect();
 
     let window = match app.active_window().and_downcast::<ContactsWindow>() {
         Some(window) => {
@@ -157,6 +166,9 @@ fn handle_command_line(
         );
     }
     window.present();
+    if !files.is_empty() {
+        window.import_files(files);
+    }
     if let Some(uid) = show_contact {
         if window.is_editing() {
             tracing::info!("not showing {uid}: a contact is being edited");
@@ -181,7 +193,10 @@ fn init_logging() {
 
 fn init_gettext() {
     // GTK calls setlocale() itself when it initializes.
-    if let Err(err) = gettextrs::bindtextdomain(GETTEXT_DOMAIN, LOCALEDIR)
+    let localedir = std::env::var_os("CONTACTS_LOCALEDIR")
+        .filter(|dir| !dir.is_empty())
+        .map_or_else(|| PathBuf::from(LOCALEDIR), PathBuf::from);
+    if let Err(err) = gettextrs::bindtextdomain(GETTEXT_DOMAIN, localedir)
         .and_then(|_| gettextrs::bind_textdomain_codeset(GETTEXT_DOMAIN, "UTF-8"))
         .and_then(|_| gettextrs::textdomain(GETTEXT_DOMAIN))
     {

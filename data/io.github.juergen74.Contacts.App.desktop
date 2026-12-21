@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Contacts
+Name[de]=Kontakte
+GenericName=Address Book
+GenericName[de]=Adressbuch
+Comment=Keep the names, numbers and addresses of the people you know
+Comment[de]=Namen, Nummern und Adressen der Menschen verwalten, die du kennst
+Keywords=address;book;contacts;people;phone;vcard;
+Keywords[de]=Adresse;Adressbuch;Kontakte;Personen;Telefon;vCard;
+Exec=contacts %F
+Icon=io.github.juergen74.Contacts.App
+Terminal=false
+Categories=Office;ContactManagement;
+MimeType=text/vcard;text/x-vcard;
+StartupNotify=true
+StartupWMClass=io.github.juergen74.Contacts.App
