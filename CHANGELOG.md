@@ -9,6 +9,10 @@ All notable changes to Contacts. Versions follow [Semantic Versioning](https://s
   them as a read-only CalDAV calendar on `127.0.0.1`, protected by a password, and
   asks Calendar to refresh after every change. See
   [docs/BIRTHDAY_CALENDAR.md](docs/BIRTHDAY_CALENDAR.md).
+- Address book in Thunderbird: Preferences can share your contacts with
+  Thunderbird. The same local server offers them as read-only CardDAV address
+  books (all contacts, and one per list), with sync tokens so Thunderbird fetches
+  only what changed. See [docs/THUNDERBIRD.md](docs/THUNDERBIRD.md).
 
 ## 1.0.0 (21 December 2026)
 

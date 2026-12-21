@@ -1,4 +1,5 @@
-//! A small, read-only CalDAV server for the birthday calendar.
+//! A small, read-only CalDAV and CardDAV server for the birthday calendar and
+//! the address books (see [`crate::carddav`]).
 //!
 //! It listens on `127.0.0.1` only, so no other computer can reach it, and asks
 //! for the password from `config.toml` (HTTP Basic authentication), so other
@@ -6,9 +7,14 @@
 //! WebDAV/CalDAV (RFC 4918, RFC 4791) for calendar apps such as Clockenstein
 //! (Linux Mint 27, python-caldav) to find one calendar and read its events:
 //!
-//! - `/` is the principal and the calendar home,
+//! - `/` is the principal, the calendar home and the address book home,
 //! - `/birthdays/` is the calendar,
-//! - `/birthdays/<uid>.ics` is one yearly event.
+//! - `/birthdays/<uid>.ics` is one yearly event,
+//! - `/contacts/` and `/list-<id>/` are address books, `<book>/<uid>.vcf` one
+//!   contact.
+//!
+//! The calendar and the address books are switched on separately; what is off
+//! is not served at all.
 //!
 //! A `calendar-query` with a time range returns the single days in that range
 //! (as if `<C:expand>` was asked for), because Clockenstein stores events as
@@ -26,6 +32,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tracing::{debug, warn};
 
 use crate::birthdays::{Day, Event};
+use crate::carddav::Book;
 
 /// Path of the calendar collection.
 pub const CALENDAR_PATH: &str = "/birthdays/";
@@ -42,6 +49,7 @@ const MAX_YEARS: i32 = 100;
 
 const DAV: &str = "DAV:";
 const CALDAV: &str = "urn:ietf:params:xml:ns:caldav";
+const CARDDAV: &str = "urn:ietf:params:xml:ns:carddav";
 const CS: &str = "http://calendarserver.org/ns/";
 const ICAL: &str = "http://apple.com/ns/ical/";
 
@@ -52,8 +60,12 @@ pub struct Feed {
     pub name: String,
     /// The password for Basic authentication (any user name is accepted).
     pub password: String,
+    /// Whether the calendar is served.
+    pub calendar: bool,
     /// The events, sorted by UID.
     pub events: Vec<Event>,
+    /// The address books; empty when the address book is off.
+    pub books: Vec<Book>,
 }
 
 /// The feed shared between the daemon and the server.
@@ -312,6 +324,10 @@ enum Resource {
     Calendar,
     /// One event, by index into [`Feed::events`].
     Item(usize),
+    /// An address book, by index into [`Feed::books`].
+    Book(usize),
+    /// One card: book index, card index.
+    Card(usize, usize),
 }
 
 fn href(feed: &Feed, resource: Resource) -> String {
@@ -319,6 +335,12 @@ fn href(feed: &Feed, resource: Resource) -> String {
         Resource::Root => "/".to_owned(),
         Resource::Calendar => CALENDAR_PATH.to_owned(),
         Resource::Item(i) => format!("{CALENDAR_PATH}{}.ics", percent_encode(&feed.events[i].uid)),
+        Resource::Book(b) => format!("/{}/", feed.books[b].id),
+        Resource::Card(b, c) => format!(
+            "/{}/{}.vcf",
+            feed.books[b].id,
+            percent_encode(&feed.books[b].cards[c].uid)
+        ),
     }
 }
 
@@ -333,18 +355,32 @@ fn resource(feed: &Feed, path: &str) -> Option<Resource> {
     };
     let path = path.split(['?', '#']).next().unwrap_or_default();
     let path = percent_decode(path)?;
-    if path.is_empty() || path == "/" {
+    // `/.well-known/caldav` and `/.well-known/carddav` (RFC 6764) are answered
+    // like the principal, which is all a client looks for there.
+    if path.is_empty() || path == "/" || path.starts_with("/.well-known/") {
         return Some(Resource::Root);
     }
-    let rest = path.strip_prefix(CALENDAR_PATH.trim_end_matches('/'))?;
-    if rest.is_empty() || rest == "/" {
-        return Some(Resource::Calendar);
+    let (first, rest) = path
+        .strip_prefix('/')?
+        .split_once('/')
+        .unwrap_or((path.strip_prefix('/')?, ""));
+    if feed.calendar && first == CALENDAR_PATH.trim_matches('/') {
+        if rest.is_empty() {
+            return Some(Resource::Calendar);
+        }
+        let name = rest.strip_suffix(".ics")?;
+        return feed
+            .events
+            .binary_search_by(|e| e.uid.as_str().cmp(name))
+            .ok()
+            .map(Resource::Item);
     }
-    let name = rest.strip_prefix('/')?.strip_suffix(".ics")?;
-    feed.events
-        .binary_search_by(|e| e.uid.as_str().cmp(name))
-        .ok()
-        .map(Resource::Item)
+    let b = feed.books.iter().position(|book| book.id == first)?;
+    if rest.is_empty() {
+        return Some(Resource::Book(b));
+    }
+    let uid = rest.strip_suffix(".vcf")?;
+    feed.books[b].card(uid).map(|c| Resource::Card(b, c))
 }
 
 /// Answers one request. Public for tests.
@@ -356,7 +392,7 @@ pub fn handle(
     body: &[u8],
 ) -> Response {
     let dav = |r: Response| {
-        r.with("DAV", "1, 3, calendar-access")
+        r.with("DAV", "1, 3, calendar-access, addressbook")
             .with("Allow", "OPTIONS, GET, HEAD, PROPFIND, REPORT")
     };
     if method == "OPTIONS" {
@@ -366,7 +402,7 @@ pub fn handle(
         return Response::new(401)
             .with(
                 "WWW-Authenticate",
-                "Basic realm=\"Contacts birthdays\", charset=\"UTF-8\"",
+                "Basic realm=\"Contacts\", charset=\"UTF-8\"",
             )
             .body("text/plain; charset=utf-8", "Password required\n");
     }
@@ -382,7 +418,13 @@ pub fn handle(
                     .with("ETag", etag(&ics))
                     .body("text/calendar; charset=utf-8", ics)
             }
-            _ => dav(Response::new(200)).body("text/plain; charset=utf-8", "Contacts birthdays\n"),
+            Resource::Card(b, c) => {
+                let card = &feed.books[b].cards[c];
+                Response::new(200)
+                    .with("ETag", card.etag.clone())
+                    .body("text/vcard; charset=utf-8", card.vcard.clone())
+            }
+            _ => dav(Response::new(200)).body("text/plain; charset=utf-8", "Contacts\n"),
         },
         "PROPFIND" => {
             let depth = headers.get("depth").map_or("1", String::as_str);
@@ -391,11 +433,18 @@ pub fn handle(
             let mut resources = vec![resource];
             if depth != "0" {
                 match resource {
-                    Resource::Root => resources.push(Resource::Calendar),
+                    Resource::Root => {
+                        if feed.calendar {
+                            resources.push(Resource::Calendar);
+                        }
+                        resources.extend((0..feed.books.len()).map(Resource::Book));
+                    }
                     Resource::Calendar => {
                         resources.extend((0..feed.events.len()).map(Resource::Item))
                     }
-                    Resource::Item(_) => {}
+                    Resource::Book(b) => resources
+                        .extend((0..feed.books[b].cards.len()).map(|c| Resource::Card(b, c))),
+                    Resource::Item(_) | Resource::Card(..) => {}
                 }
             }
             multistatus(
@@ -409,7 +458,12 @@ pub fn handle(
         "PUT" | "DELETE" | "PROPPATCH" | "MKCOL" | "MKCALENDAR" | "MOVE" | "COPY" | "POST"
         | "LOCK" => Response::new(403).body(
             "text/plain; charset=utf-8",
-            "The birthday calendar is read-only. Change birthdays in Contacts.\n",
+            match resource {
+                Resource::Book(_) | Resource::Card(..) => {
+                    "The address book is read-only. Change contacts in Contacts.\n"
+                }
+                _ => "The birthday calendar is read-only. Change birthdays in Contacts.\n",
+            },
         ),
         _ => dav(Response::new(405)),
     }
@@ -457,16 +511,72 @@ fn report(feed: &Feed, resource: Resource, body: &str) -> Response {
                     Some(r @ Resource::Item(_)) => {
                         responses.push(propstat_response(feed, r, &wanted, range));
                     }
-                    _ => responses.push(format!(
-                        "<d:response><d:href>{}</d:href><d:status>HTTP/1.1 404 Not Found</d:status></d:response>",
-                        escape_xml(&href)
-                    )),
+                    _ => responses.push(not_found(&href)),
                 }
             }
             multistatus(responses)
         }
+        (CARDDAV, "addressbook-multiget") => {
+            let mut responses = Vec::new();
+            for href in xml.texts(DAV, "href") {
+                match self::resource(feed, &href) {
+                    Some(r @ Resource::Card(..)) => {
+                        responses.push(propstat_response(feed, r, &wanted, None));
+                    }
+                    _ => responses.push(not_found(&href)),
+                }
+            }
+            multistatus(responses)
+        }
+        (CARDDAV, "addressbook-query") => {
+            // Every card; filters are not applied (mail apps filter themselves).
+            let cards: Vec<Resource> = match resource {
+                Resource::Book(b) => (0..feed.books[b].cards.len())
+                    .map(|c| Resource::Card(b, c))
+                    .collect(),
+                r @ Resource::Card(..) => vec![r],
+                _ => Vec::new(),
+            };
+            multistatus(
+                cards
+                    .into_iter()
+                    .map(|r| propstat_response(feed, r, &wanted, None))
+                    .collect(),
+            )
+        }
+        (DAV, "sync-collection") => {
+            let Resource::Book(b) = resource else {
+                return unsupported_report();
+            };
+            let book = &feed.books[b];
+            let token = xml
+                .texts(DAV, "sync-token")
+                .into_iter()
+                .next()
+                .unwrap_or_default();
+            let Some(uids) = book.changes_since(&token) else {
+                return Response::new(403).body(
+                    "application/xml; charset=utf-8",
+                    "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<d:error xmlns:d=\"DAV:\"><d:valid-sync-token/></d:error>",
+                );
+            };
+            let responses = uids
+                .iter()
+                .map(|uid| match book.card(uid) {
+                    Some(c) => propstat_response(feed, Resource::Card(b, c), &wanted, None),
+                    None => not_found(&format!("/{}/{}.vcf", book.id, percent_encode(uid))),
+                })
+                .collect();
+            multistatus_with(
+                responses,
+                &format!(
+                    "<d:sync-token>{}</d:sync-token>\n",
+                    escape_xml(&book.sync_token())
+                ),
+            )
+        }
         (CALDAV, "calendar-query") => {
-            if resource == Resource::Root {
+            if !matches!(resource, Resource::Calendar | Resource::Item(_)) {
                 return multistatus(Vec::new());
             }
             let range = xml.time_range();
@@ -476,26 +586,45 @@ fn report(feed: &Feed, resource: Resource, body: &str) -> Response {
             };
             let responses = items
                 .into_iter()
-                .filter(|&i| range.is_none_or(|(from, to)| feed.events[i].instances_ics(from, to).is_some()))
+                .filter(|&i| {
+                    range.is_none_or(|(from, to)| feed.events[i].instances_ics(from, to).is_some())
+                })
                 .map(|i| propstat_response(feed, Resource::Item(i), &wanted, range))
                 .collect();
             multistatus(responses)
         }
-        _ => Response::new(403).body(
-            "application/xml; charset=utf-8",
-            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<d:error xmlns:d=\"DAV:\"><d:supported-report/></d:error>",
-        ),
+        _ => unsupported_report(),
     }
 }
 
+fn unsupported_report() -> Response {
+    Response::new(403).body(
+        "application/xml; charset=utf-8",
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<d:error xmlns:d=\"DAV:\"><d:supported-report/></d:error>",
+    )
+}
+
+fn not_found(href: &str) -> String {
+    format!(
+        "<d:response><d:href>{}</d:href><d:status>HTTP/1.1 404 Not Found</d:status></d:response>",
+        escape_xml(href)
+    )
+}
+
 fn multistatus(responses: Vec<String>) -> Response {
+    multistatus_with(responses, "")
+}
+
+/// A multistatus with `trailer` (such as a `sync-token`) after the responses.
+fn multistatus_with(responses: Vec<String>, trailer: &str) -> Response {
     let mut out = format!(
-        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<d:multistatus xmlns:d=\"{DAV}\" xmlns:c=\"{CALDAV}\" xmlns:cs=\"{CS}\" xmlns:ic=\"{ICAL}\">\n"
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<d:multistatus xmlns:d=\"{DAV}\" xmlns:c=\"{CALDAV}\" xmlns:card=\"{CARDDAV}\" xmlns:cs=\"{CS}\" xmlns:ic=\"{ICAL}\">\n"
     );
     for response in responses {
         out.push_str(&response);
         out.push('\n');
     }
+    out.push_str(trailer);
     out.push_str("</d:multistatus>\n");
     Response::new(207).body("application/xml; charset=utf-8", out)
 }
@@ -552,13 +681,21 @@ fn all_props(resource: Resource) -> Vec<(String, String)> {
         Resource::Root => names.extend([
             (DAV, "current-user-principal"),
             (CALDAV, "calendar-home-set"),
+            (CARDDAV, "addressbook-home-set"),
         ]),
         Resource::Calendar => names.extend([
             (CALDAV, "supported-calendar-component-set"),
             (CS, "getctag"),
             (ICAL, "calendar-color"),
         ]),
-        Resource::Item(_) => names.extend([(DAV, "getetag"), (DAV, "getcontenttype")]),
+        Resource::Item(_) | Resource::Card(..) => {
+            names.extend([(DAV, "getetag"), (DAV, "getcontenttype")])
+        }
+        Resource::Book(_) => names.extend([
+            (CS, "getctag"),
+            (DAV, "sync-token"),
+            (CARDDAV, "supported-address-data"),
+        ]),
     }
     names
         .into_iter()
@@ -578,12 +715,15 @@ fn prop(
     let value = match (ns, name, resource) {
         (DAV, "resourcetype", Resource::Root) => "<d:collection/><d:principal/>".to_owned(),
         (DAV, "resourcetype", Resource::Calendar) => "<d:collection/><c:calendar/>".to_owned(),
-        (DAV, "resourcetype", Resource::Item(_)) => String::new(),
+        (DAV, "resourcetype", Resource::Book(_)) => "<d:collection/><card:addressbook/>".to_owned(),
+        (DAV, "resourcetype", Resource::Item(_) | Resource::Card(..)) => String::new(),
         (DAV, "displayname", Resource::Root) => "Contacts".to_owned(),
         (DAV, "displayname", Resource::Calendar) => escape_xml(&feed.name),
         (DAV, "displayname", Resource::Item(i)) => escape_xml(&feed.events[i].summary),
+        (DAV, "displayname", Resource::Book(b)) => escape_xml(&feed.books[b].name),
         (DAV, "current-user-principal" | "principal-URL" | "owner", _) => principal.to_owned(),
         (CALDAV, "calendar-home-set", _) => principal.to_owned(),
+        (CARDDAV, "addressbook-home-set", _) => principal.to_owned(),
         (DAV, "current-user-privilege-set", _) => {
             "<d:privilege><d:read/></d:privilege><d:privilege><d:read-current-user-privilege-set/></d:privilege>".to_owned()
         }
@@ -597,6 +737,21 @@ fn prop(
             escape_xml(&ctag(feed))
         }
         (ICAL, "calendar-color", Resource::Calendar) => COLOR.to_owned(),
+        (DAV, "supported-report-set", Resource::Book(_)) => {
+            "<d:supported-report><d:report><card:addressbook-query/></d:report></d:supported-report><d:supported-report><d:report><card:addressbook-multiget/></d:report></d:supported-report><d:supported-report><d:report><d:sync-collection/></d:report></d:supported-report>".to_owned()
+        }
+        (CARDDAV, "supported-address-data", Resource::Book(_)) => {
+            "<card:address-data-type content-type=\"text/vcard\" version=\"4.0\"/><card:address-data-type content-type=\"text/vcard\" version=\"3.0\"/>".to_owned()
+        }
+        (CS, "getctag", Resource::Book(b)) | (DAV, "getetag", Resource::Book(b)) => {
+            escape_xml(&feed.books[b].ctag())
+        }
+        (DAV, "sync-token", Resource::Book(b)) => escape_xml(&feed.books[b].sync_token()),
+        (DAV, "getetag", Resource::Card(b, c)) => escape_xml(&feed.books[b].cards[c].etag),
+        (DAV, "getcontenttype", Resource::Card(..)) => "text/vcard; charset=utf-8".to_owned(),
+        (CARDDAV, "address-data", Resource::Card(b, c)) => {
+            escape_xml(&feed.books[b].cards[c].vcard)
+        }
         (DAV, "getetag", Resource::Item(i)) => escape_xml(&etag(&feed.events[i].ics())),
         (DAV, "getcontenttype", Resource::Item(_)) => "text/calendar; charset=utf-8; component=VEVENT".to_owned(),
         (DAV, "getcontenttype", _) => "httpd/unix-directory".to_owned(),
@@ -613,6 +768,7 @@ fn prop(
     let prefix = match ns {
         DAV => "d",
         CALDAV => "c",
+        CARDDAV => "card",
         CS => "cs",
         _ => "ic",
     };
@@ -870,6 +1026,8 @@ mod tests {
         Feed {
             name: "Birthdays".into(),
             password: "pw".into(),
+            calendar: true,
+            books: Vec::new(),
             events: vec![
                 Event {
                     uid: "a-birthday".into(),
@@ -995,6 +1153,328 @@ mod tests {
             handle(&feed, "GET", "/birthdays/x.ics", &auth("pw"), b"").status(),
             404
         );
+    }
+
+    /// A feed with the address books on and the calendar off.
+    fn book_feed() -> Feed {
+        let contact = |uid: &str, name: &str, email: &str| {
+            let mut c = contacts_core::Contact {
+                uid: uid.into(),
+                formatted_name: name.into(),
+                ..Default::default()
+            };
+            c.emails.push(contacts_core::Labeled {
+                value: email.into(),
+                ..Default::default()
+            });
+            c
+        };
+        let contacts = vec![
+            contact("anna", "Anna Muster", "anna@example.org"),
+            contact("bob", "Bob & Co", "bob@example.org"),
+        ];
+        let groups = vec![contacts_core::Group {
+            uid: "fam".into(),
+            name: "Family".into(),
+            members: vec!["anna".into()],
+            extra: Vec::new(),
+        }];
+        Feed {
+            password: "pw".into(),
+            books: crate::carddav::books(
+                crate::carddav::contents(&contacts, &groups, "Contacts", |n| {
+                    format!("Contacts: {n}")
+                }),
+                &[],
+                5,
+            ),
+            ..Feed::default()
+        }
+    }
+
+    fn with_depth(depth: &str) -> HashMap<String, String> {
+        let mut headers = auth("pw");
+        headers.insert("depth".into(), depth.into());
+        headers
+    }
+
+    /// Thunderbird's "Add CardDAV Address Book", request by request, as in its
+    /// `CardDAVUtils.detectAddressBooks`.
+    #[test]
+    fn thunderbird_discovery() {
+        let feed = book_feed();
+        // 1. The URL as typed: not an address book, but it names the principal.
+        let body = br#"<?xml version="1.0" encoding="utf-8"?>
+      <propfind xmlns="DAV:">
+          <prop>
+            <resourcetype/>
+            <displayname/>
+            <current-user-principal/>
+            <current-user-privilege-set/>
+          </prop>
+        </propfind>"#;
+        let text = handle(&feed, "PROPFIND", "/", &with_depth("0"), body).text();
+        assert!(
+            text.contains("<d:current-user-principal><d:href>/</d:href>"),
+            "{text}"
+        );
+        assert!(!text.contains("card:addressbook/"), "{text}");
+        // The well-known URL leads to the same principal.
+        let body = br#"<propfind xmlns="DAV:"><prop><current-user-principal/></prop></propfind>"#;
+        let text = handle(
+            &feed,
+            "PROPFIND",
+            "/.well-known/carddav",
+            &with_depth("0"),
+            body,
+        )
+        .text();
+        assert!(
+            text.contains("<d:current-user-principal><d:href>/</d:href>"),
+            "{text}"
+        );
+        // 2. The principal names the address book home.
+        let body = br#"<?xml version="1.0" encoding="utf-8"?>
+      <propfind xmlns="DAV:" xmlns:card="urn:ietf:params:xml:ns:carddav">
+        <prop>
+          <card:addressbook-home-set/>
+        </prop>
+      </propfind>"#;
+        let text = handle(&feed, "PROPFIND", "/", &with_depth("0"), body).text();
+        assert!(
+            text.contains(
+                "<card:addressbook-home-set><d:href>/</d:href></card:addressbook-home-set>"
+            ),
+            "{text}"
+        );
+        // 3. The home lists the books, read-only; the calendar is off here.
+        let body = br#"<?xml version="1.0" encoding="utf-8"?>
+      <propfind xmlns="DAV:">
+        <prop>
+          <resourcetype/>
+          <displayname/>
+          <current-user-privilege-set/>
+        </prop>
+      </propfind>"#;
+        let text = handle(&feed, "PROPFIND", "/", &with_depth("1"), body).text();
+        assert!(!text.contains("/birthdays/"), "{text}");
+        assert!(
+            text.contains("<d:href>/contacts/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/><card:addressbook/></d:resourcetype><d:displayname>Contacts</d:displayname>"),
+            "{text}"
+        );
+        assert!(text.contains("<d:href>/list-fam/</d:href>"), "{text}");
+        assert!(text.contains("Contacts: Family"), "{text}");
+        assert!(
+            text.contains("<d:privilege><d:read/></d:privilege>"),
+            "{text}"
+        );
+        assert!(!text.contains("<d:write"), "{text}");
+    }
+
+    /// Thunderbird's first sync (`fetchAllFromServer`, `_getSyncToken`) and a
+    /// later one (`updateAllFromServerV2`), as in its `CardDAVDirectory`.
+    #[test]
+    fn thunderbird_sync() {
+        let feed = book_feed();
+        let ns = r#"xmlns:card="urn:ietf:params:xml:ns:carddav" xmlns:cs="http://calendarserver.org/ns/" xmlns:d="DAV:""#;
+        // The vCard versions the book takes: 4.0, so Thunderbird keeps 4.0.
+        let body = format!(
+            r#"<propfind xmlns="DAV:" {ns}><prop><card:supported-address-data/></prop></propfind>"#
+        );
+        let text = handle(
+            &feed,
+            "PROPFIND",
+            "/contacts/",
+            &with_depth("0"),
+            body.as_bytes(),
+        )
+        .text();
+        assert!(text.contains(r#"version="4.0""#), "{text}");
+
+        let body = format!(
+            r#"<propfind xmlns="DAV:" {ns}>
+        <prop>
+          <resourcetype/>
+          <getetag/>
+          <cs:getctag/>
+        </prop>
+      </propfind>"#
+        );
+        let r = handle(
+            &feed,
+            "PROPFIND",
+            "/contacts/",
+            &with_depth("1"),
+            body.as_bytes(),
+        );
+        assert_eq!(r.status(), 207);
+        let text = r.text();
+        assert!(
+            text.contains("<d:href>/contacts/anna.vcf</d:href>"),
+            "{text}"
+        );
+        assert!(
+            text.contains("<d:href>/contacts/bob.vcf</d:href>"),
+            "{text}"
+        );
+        assert!(text.contains("<cs:getctag>"), "{text}");
+
+        let body = format!(
+            r#"<?xml version="1.0" encoding="utf-8"?>
+    <card:addressbook-multiget {ns}>
+      <d:prop>
+        <d:getetag/>
+        <card:address-data/>
+      </d:prop>
+      <d:href>/contacts/anna.vcf</d:href>
+      <d:href>/contacts/bob.vcf</d:href>
+      <d:href>/contacts/nobody.vcf</d:href>
+    </card:addressbook-multiget>"#
+        );
+        let text = handle(
+            &feed,
+            "REPORT",
+            "/contacts/",
+            &with_depth("1"),
+            body.as_bytes(),
+        )
+        .text();
+        assert!(
+            text.contains(
+                "<card:address-data>BEGIN:VCARD&#13;
+VERSION:4.0"
+            ),
+            "{text}"
+        );
+        assert!(text.contains("EMAIL:anna@example.org"), "{text}");
+        assert!(text.contains("FN:Bob &amp; Co"), "{text}");
+        assert!(
+            text.contains("nobody.vcf</d:href><d:status>HTTP/1.1 404"),
+            "{text}"
+        );
+
+        let body = format!(
+            r#"<propfind xmlns="DAV:" {ns}>
+      <prop>
+        <displayname/>
+        <cs:getctag/>
+        <sync-token/>
+      </prop>
+    </propfind>"#
+        );
+        let text = handle(
+            &feed,
+            "PROPFIND",
+            "/contacts/",
+            &with_depth("0"),
+            body.as_bytes(),
+        )
+        .text();
+        let token = feed.books[0].sync_token();
+        assert!(
+            text.contains(&format!("<d:sync-token>{token}</d:sync-token>")),
+            "{text}"
+        );
+
+        let sync = |feed: &Feed, token: &str| {
+            let body = format!(
+                r#"<sync-collection xmlns="DAV:" {ns}>
+      <sync-token>{token}</sync-token>
+      <sync-level>1</sync-level>
+      <prop>
+        <getetag/>
+        <card:address-data/>
+      </prop>
+    </sync-collection>"#
+            );
+            handle(
+                feed,
+                "REPORT",
+                "/contacts/",
+                &with_depth("1"),
+                body.as_bytes(),
+            )
+        };
+        // Nothing changed: no responses, the same token.
+        let r = sync(&feed, &token);
+        assert_eq!(r.status(), 207);
+        let text = r.text();
+        assert!(!text.contains("<d:response>"), "{text}");
+        assert!(
+            text.contains(&format!("<d:sync-token>{token}</d:sync-token>")),
+            "{text}"
+        );
+
+        // Bob is gone, Anna changed: one card, one 404, a new token.
+        let anna = contacts_core::Contact {
+            uid: "anna".into(),
+            formatted_name: "Anna Muster-Baum".into(),
+            ..Default::default()
+        };
+        let changed = Feed {
+            books: crate::carddav::books(
+                crate::carddav::contents(&[anna], &[], "Contacts", |n| n.to_owned()),
+                &feed.books,
+                5,
+            ),
+            ..feed.clone()
+        };
+        let text = sync(&changed, &token).text();
+        assert!(text.contains("FN:Anna Muster-Baum"), "{text}");
+        assert!(
+            text.contains(
+                "<d:href>/contacts/bob.vcf</d:href><d:status>HTTP/1.1 404 Not Found</d:status>"
+            ),
+            "{text}"
+        );
+        let new_token = changed.books[0].sync_token();
+        assert_ne!(new_token, token);
+        assert!(
+            text.contains(&format!("<d:sync-token>{new_token}</d:sync-token>")),
+            "{text}"
+        );
+
+        // A token from before a restart: Thunderbird fetches everything again.
+        let r = sync(&changed, "http://contacts.invalid/ns/sync/4-1");
+        assert_eq!(r.status(), 403);
+        assert!(r.text().contains("valid-sync-token"));
+
+        // GET of one card.
+        let r = handle(&feed, "GET", "/contacts/anna.vcf", &auth("pw"), b"");
+        assert_eq!(r.status(), 200);
+        assert!(r.text().starts_with("BEGIN:VCARD\r\nVERSION:4.0\r\n"));
+        assert_eq!(r.header("ETag"), Some(feed.books[0].cards[0].etag.as_str()));
+        assert!(r
+            .header("Content-Type")
+            .is_some_and(|t| t.starts_with("text/vcard")));
+        // A list's book holds only its members.
+        let text = handle(&feed, "PROPFIND", "/list-fam/", &with_depth("1"), b"").text();
+        assert!(text.contains("/list-fam/anna.vcf"), "{text}");
+        assert!(!text.contains("bob.vcf"), "{text}");
+    }
+
+    #[test]
+    fn what_is_off_is_not_served() {
+        let feed = book_feed();
+        assert_eq!(
+            handle(&feed, "PROPFIND", "/birthdays/", &auth("pw"), b"").status(),
+            404
+        );
+        let calendar_only = super::tests::feed();
+        assert_eq!(
+            handle(&calendar_only, "PROPFIND", "/contacts/", &auth("pw"), b"").status(),
+            404
+        );
+        let text = handle(&calendar_only, "PROPFIND", "/", &with_depth("1"), b"").text();
+        assert!(!text.contains("addressbook/"), "{text}");
+        for method in ["PUT", "DELETE"] {
+            let r = handle(&feed, method, "/contacts/anna.vcf", &auth("pw"), b"x");
+            assert_eq!(r.status(), 403, "{method}");
+            assert!(r.text().contains("address book is read-only"));
+        }
+        // New cards can't be created either.
+        let r = handle(&feed, "PUT", "/contacts/new.vcf", &auth("pw"), b"x");
+        assert!(matches!(r.status(), 403 | 404), "{}", r.status());
     }
 
     #[test]

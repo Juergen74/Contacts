@@ -128,6 +128,25 @@ impl BirthdayCalendar {
     }
 }
 
+/// The local CardDAV address book for Thunderbird and other mail apps
+/// (`[address_book]`).
+///
+/// It is served by the same server on `127.0.0.1` as the birthday calendar, with
+/// the port and password of `[birthday_calendar]`, so one account in a mail app
+/// and one in a calendar app share the same three values.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AddressBook {
+    /// Whether `contactsd` serves the address book.
+    pub enabled: bool,
+}
+
+impl AddressBook {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// The settings in `config.toml`; every key is optional.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -146,6 +165,22 @@ pub struct Config {
     /// The local birthday calendar.
     #[serde(skip_serializing_if = "BirthdayCalendar::is_default")]
     pub birthday_calendar: BirthdayCalendar,
+    /// The local address book for mail apps (port and password are the birthday
+    /// calendar's).
+    #[serde(skip_serializing_if = "AddressBook::is_default")]
+    pub address_book: AddressBook,
+}
+
+impl Config {
+    /// Whether the address book is switched on and has a password.
+    pub fn address_book_active(&self) -> bool {
+        self.address_book.enabled && !self.birthday_calendar.password.is_empty()
+    }
+
+    /// Whether the local server runs: for the calendar, the address book or both.
+    pub fn local_server_active(&self) -> bool {
+        self.birthday_calendar.active() || self.address_book_active()
+    }
 }
 
 impl Default for Config {
@@ -157,6 +192,7 @@ impl Default for Config {
             me_uid: None,
             map_provider: MapProvider::default(),
             birthday_calendar: BirthdayCalendar::default(),
+            address_book: AddressBook::default(),
         }
     }
 }
@@ -313,6 +349,7 @@ mod tests {
                 me_uid: Some("abc".into()),
                 map_provider: MapProvider::Google,
                 birthday_calendar: BirthdayCalendar::default(),
+                address_book: AddressBook::default(),
             })
         );
         assert!(Config::from_toml("sort_order = \"random\"").is_err());
@@ -337,6 +374,30 @@ mod tests {
         assert_eq!(Config::from_toml(&text).expect("again"), config);
         assert!(Config::from_toml("[birthday_calendar]\nport = 0\n").is_err());
         assert!(Config::from_toml("[birthday_calendar]\nhost = \"0.0.0.0\"\n").is_err());
+    }
+
+    #[test]
+    fn address_book() {
+        let config = Config::default();
+        assert!(!config.address_book_active());
+        assert!(!config.local_server_active());
+        assert!(!toml::to_string(&config)
+            .expect("toml")
+            .contains("address_book"));
+        // On, but without the calendar's password: nothing runs yet.
+        let config = Config::from_toml("[address_book]\nenabled = true\n").expect("parse");
+        assert!(!config.address_book_active());
+        // The address book alone, calendar off: the server runs for it.
+        let config = Config::from_toml(
+            "[address_book]\nenabled = true\n[birthday_calendar]\nenabled = false\npassword = \"pw\"\n",
+        )
+        .expect("parse");
+        assert!(config.address_book_active());
+        assert!(!config.birthday_calendar.active());
+        assert!(config.local_server_active());
+        let text = toml::to_string(&config).expect("toml");
+        assert_eq!(Config::from_toml(&text).expect("again"), config);
+        assert!(Config::from_toml("[address_book]\nwritable = true\n").is_err());
     }
 
     #[test]
