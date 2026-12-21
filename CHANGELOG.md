@@ -2,7 +2,7 @@
 
 All notable changes to Contacts. Versions follow [Semantic Versioning](https://semver.org/).
 
-## 1.0.0 (unreleased)
+## 1.0.0 (21 December 2026)
 
 The first stable release. (0.1.0 was a test build and was never published.)
 
