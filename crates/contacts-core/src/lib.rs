@@ -37,6 +37,6 @@ pub use search::{fold, matches, Query};
 pub use sort::{section_letter, sort_key};
 pub use store::{
     export_contacts, file_stem_for, new_uid, ImportReport, LoadError, Loaded, OnConflict, Store,
-    StoreError,
+    StoreError, Trashed, TRASH_DIR,
 };
 pub use vcard_lite::Version;

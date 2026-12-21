@@ -20,7 +20,11 @@
 //! `preferences` (open the Preferences dialog), `about` (open the About dialog),
 //! `edit-delete` (open the first contact in edit mode and delete it the way the
 //! form's "Delete Contact" button does, without the confirmation dialog),
-//! `toggle-sidebar` (hide the lists sidebar as F9 does).
+//! `toggle-sidebar` (hide the lists sidebar as F9 does), `delete-many` (select the
+//! first `CONTACTS_SMOKE_SELECT` contacts, default 3, and delete them the way the
+//! "Delete…" button does, without the confirmation dialog; with
+//! `CONTACTS_SMOKE_UNDO=1`, press Undo afterwards), `select-many` (only select them;
+//! with `CONTACTS_SMOKE_ASK=1`, open the "Delete N contacts?" dialog).
 //!
 //! With `--show-contact UID`, the first contact is not selected; set
 //! `CONTACTS_SMOKE_EXPECT_UID` to check which contact ends up shown.
@@ -67,6 +71,10 @@ pub enum Mode {
     EditDelete,
     /// Toggle the lists sidebar (F9).
     ToggleSidebar,
+    /// Select several contacts and delete them (optionally Undo).
+    DeleteMany,
+    /// Select several contacts (optionally open the delete dialog).
+    SelectMany,
 }
 
 impl Mode {
@@ -85,6 +93,8 @@ impl Mode {
             "about" => Some(Mode::About),
             "edit-delete" => Some(Mode::EditDelete),
             "toggle-sidebar" => Some(Mode::ToggleSidebar),
+            "delete-many" => Some(Mode::DeleteMany),
+            "select-many" => Some(Mode::SelectMany),
             _ => None,
         }
     }
@@ -92,6 +102,13 @@ impl Mode {
 
 fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.is_empty())
+}
+
+/// `CONTACTS_SMOKE_SELECT`: how many contacts the `*-many` modes select (default 3).
+fn smoke_select_count() -> u32 {
+    env("CONTACTS_SMOKE_SELECT")
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(3)
 }
 
 /// Parses `WxH`.
@@ -215,6 +232,34 @@ pub fn run(
                             ok.set(false);
                         }
                     }
+                    Mode::SelectMany => {
+                        window.select_first(smoke_select_count());
+                        if env("CONTACTS_SMOKE_ASK").is_some() {
+                            window.confirm_delete();
+                        }
+                    }
+                    Mode::DeleteMany => {
+                        window.select_first(smoke_select_count());
+                        let uids = window.selected_uids();
+                        eprintln!(
+                            "smoke test: {} selected, multi delete button: {}",
+                            uids.len(),
+                            window.multi_delete_available()
+                        );
+                        let deleted = window.delete_contacts_now(&uids, false);
+                        eprintln!(
+                            "smoke test: after delete {} contacts",
+                            window.contact_count()
+                        );
+                        if !deleted {
+                            eprintln!("smoke test: deleting failed");
+                            ok.set(false);
+                        } else if env("CONTACTS_SMOKE_UNDO").is_some() && !window.undo_last_delete()
+                        {
+                            eprintln!("smoke test: undo failed");
+                            ok.set(false);
+                        }
+                    }
                     Mode::Delete => {
                         let deleted = window
                             .selected_uid()
@@ -270,6 +315,7 @@ fn finish(app: &adw::Application, window: &ContactsWindow, ok: &Cell<bool>, mode
         window.sidebar_shown(),
         window.edit_form_has_delete_button()
     );
+    eprintln!("smoke test: selection size {}", window.selection_size());
     let help = window.help_overlay().is_some();
     let me = window.config().me_uid;
     eprintln!(
@@ -303,7 +349,8 @@ fn finish(app: &adw::Application, window: &ContactsWindow, ok: &Cell<bool>, mode
         eprintln!("smoke test: edit mode is {editing}, expected {expect_editing}");
         ok.set(false);
     }
-    if count > 0 && !card && !editing {
+    let several = window.selection_size() > 1;
+    if count > 0 && !card && !editing && !several {
         eprintln!("smoke test: no card shown for the first contact");
         ok.set(false);
     }
@@ -356,6 +403,8 @@ mod tests {
         assert_eq!(Mode::parse("preferences"), Some(Mode::Preferences));
         assert_eq!(Mode::parse("edit-delete"), Some(Mode::EditDelete));
         assert_eq!(Mode::parse("toggle-sidebar"), Some(Mode::ToggleSidebar));
+        assert_eq!(Mode::parse("delete-many"), Some(Mode::DeleteMany));
+        assert_eq!(Mode::parse("select-many"), Some(Mode::SelectMany));
         assert_eq!(Mode::parse("bogus"), None);
     }
 
