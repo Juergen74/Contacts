@@ -1,8 +1,13 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 1.0.0 (unreleased)
 
-First version.
+First stable version.
+
+Package (Linux Mint Software Manager):
+
+- Listed under Office (package section `office`, was `gnome`).
+- Shows the Contacts icon and a longer description with the feature list.
 
 Since the first review (M9):
 

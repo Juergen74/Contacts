@@ -24,6 +24,7 @@
       <li xml:lang="de">Ein D-Bus-Dienst sagt Anrufmonitoren wie FritzMonitor, wer anruft</li>
     </ul>
   </description>
+  <pkgname>contacts-linux</pkgname>
   <launchable type="desktop-id">io.github.juergen74.Contacts.App.desktop</launchable>
   <url type="homepage">https://github.com/Juergen74/Contacts</url>
   <url type="bugtracker">https://github.com/Juergen74/Contacts/issues</url>
@@ -53,9 +54,14 @@
   </supports>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.0" date="2026-12-21">
+      <description>
+        <p>First stable release.</p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-21">
       <description>
-        <p>First release.</p>
+        <p>First test release.</p>
       </description>
     </release>
   </releases>
