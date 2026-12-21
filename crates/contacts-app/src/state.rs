@@ -13,6 +13,8 @@ pub struct WindowState {
     pub height: i32,
     /// Whether the window was maximized.
     pub maximized: bool,
+    /// Whether the lists sidebar was shown (F9 toggles it).
+    pub sidebar: bool,
 }
 
 impl Default for WindowState {
@@ -21,6 +23,7 @@ impl Default for WindowState {
             width: 1100,
             height: 700,
             maximized: false,
+            sidebar: true,
         }
     }
 }
@@ -37,6 +40,7 @@ impl WindowState {
             width: state.width.clamp(MIN_WIDTH, 16384),
             height: state.height.clamp(MIN_HEIGHT, 16384),
             maximized: state.maximized,
+            sidebar: state.sidebar,
         }
     }
 
@@ -73,6 +77,7 @@ mod tests {
             width: 640,
             height: 480,
             maximized: true,
+            sidebar: false,
         };
         state.save(&path)?;
         assert_eq!(WindowState::load(&path), state);
@@ -85,5 +90,7 @@ mod tests {
         let state = WindowState::from_toml("width = 10\nheight = -5\n");
         assert_eq!((state.width, state.height), (MIN_WIDTH, MIN_HEIGHT));
         assert_eq!(WindowState::from_toml("width = 900").height, 700);
+        // A state file from before M9 has no sidebar key: the sidebar is shown.
+        assert!(WindowState::from_toml("width = 900").sidebar);
     }
 }

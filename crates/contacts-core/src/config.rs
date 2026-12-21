@@ -29,6 +29,53 @@ pub enum DisplayOrder {
     FamilyFirst,
 }
 
+/// Which web map opens when an address is clicked.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MapProvider {
+    /// OpenStreetMap (the default).
+    #[default]
+    Openstreetmap,
+    /// Google Maps.
+    Google,
+}
+
+impl MapProvider {
+    /// The web address that searches the map for `address` (one line of text).
+    ///
+    /// ```
+    /// use contacts_core::MapProvider;
+    /// assert_eq!(
+    ///     MapProvider::Google.search_url("Unter den Linden 1, Berlin"),
+    ///     "https://www.google.com/maps/search/?api=1&query=Unter%20den%20Linden%201%2C%20Berlin"
+    /// );
+    /// ```
+    pub fn search_url(self, address: &str) -> String {
+        let query = percent_encode(address);
+        match self {
+            MapProvider::Openstreetmap => {
+                format!("https://www.openstreetmap.org/search?query={query}")
+            }
+            MapProvider::Google => {
+                format!("https://www.google.com/maps/search/?api=1&query={query}")
+            }
+        }
+    }
+}
+
+/// Percent-encodes everything but RFC 3986 unreserved characters.
+fn percent_encode(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            out.push(char::from(byte));
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}
+
 /// The settings in `config.toml`; every key is optional.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -42,6 +89,8 @@ pub struct Config {
     /// UID of the user's own card ("My Card").
     #[serde(skip_serializing_if = "Option::is_none")]
     pub me_uid: Option<String>,
+    /// The web map used for addresses.
+    pub map_provider: MapProvider,
 }
 
 impl Default for Config {
@@ -51,6 +100,7 @@ impl Default for Config {
             sort_order: SortOrder::default(),
             display_order: DisplayOrder::default(),
             me_uid: None,
+            map_provider: MapProvider::default(),
         }
     }
 }
@@ -193,7 +243,7 @@ mod tests {
     fn defaults_and_parsing() {
         assert_eq!(Config::from_toml(""), Ok(Config::default()));
         let config = Config::from_toml(
-            "default_country_code = \"+43\"\nsort_order = \"given\"\ndisplay_order = \"family_first\"\nme_uid = \"abc\"\n",
+            "default_country_code = \"+43\"\nsort_order = \"given\"\ndisplay_order = \"family_first\"\nme_uid = \"abc\"\nmap_provider = \"google\"\n",
         );
         assert_eq!(
             config,
@@ -202,12 +252,26 @@ mod tests {
                 sort_order: SortOrder::Given,
                 display_order: DisplayOrder::FamilyFirst,
                 me_uid: Some("abc".into()),
+                map_provider: MapProvider::Google,
             })
         );
         assert!(Config::from_toml("sort_order = \"random\"").is_err());
         assert!(Config::from_toml("unknown = 1").is_err());
+        assert!(Config::from_toml("map_provider = \"bing\"").is_err());
         assert!(Config::from_toml("default_country_code = \"4x\"").is_err());
         assert!(Config::from_toml("default_country_code = \"049\"").is_err());
+    }
+
+    #[test]
+    fn map_urls() {
+        assert_eq!(
+            MapProvider::default().search_url("Straße 1, 10115 Berlin"),
+            "https://www.openstreetmap.org/search?query=Stra%C3%9Fe%201%2C%2010115%20Berlin"
+        );
+        assert_eq!(
+            MapProvider::Google.search_url("A&B"),
+            "https://www.google.com/maps/search/?api=1&query=A%26B"
+        );
     }
 
     #[test]

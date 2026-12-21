@@ -55,7 +55,10 @@ Numbers are compared by a *match key*, a port of FritzMonitor's
 (`default_country_code`, default `49`):
 
 1. Strip a leading `tel:`, spaces, tabs, `-`, `.` and `/`.
-2. Drop a trunk `(0)` written right after the country code: `+49 (0)30 …`, `0049 (0)30 …`.
+2. Drop a trunk `(0)` written right after a country code of one to three digits:
+   `+49 (0)30 …`, `0049 (0)30 …`, `+43 (0)1 …`. (FritzMonitor drops it only after its
+   own country code; since M9 this service drops it after any country code. Numbers
+   shown by the phone never contain `(0)`, so the keys stay compatible.)
 3. Drop the remaining parentheses. Anything that is not a digit then (besides a
    leading `+`) means "not a number": no key, nothing found.
 4. International numbers (`+…` or `00…`) become `+<digits>`.
@@ -68,6 +71,7 @@ Numbers are compared by a *match key*, a port of FritzMonitor's
 | `(030) 555-0123` | `+49305550123` |
 | `+49 30 5550123`, `0049 30 5550123`, `+49 (0)30 5550123` | `+49305550123` |
 | `0043 30 5550123` | `+43305550123` |
+| `+43 (0)1 234`, `0043 1 234` | `+431234` |
 | `5550123` | `5550123` |
 | `**610`, `anonymous`, `00`, empty | none |
 

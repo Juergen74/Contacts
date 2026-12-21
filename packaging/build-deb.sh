@@ -15,7 +15,7 @@ package=contacts-linux
 app_id=io.github.juergen74.Contacts.App
 version="$(sed -n 's/^version = "\(.*\)"/\1/p' "$repo_dir/Cargo.toml" | head -n1)"
 arch="$(dpkg --print-architecture)"
-maintainer="Juergen74 <11347951+Juergen74@users.noreply.github.com>"
+maintainer="Juergen74 <j.mueller6@gmx.net>"
 
 mkdir -p "$output_dir"
 output_dir="$(cd "$output_dir" && pwd)"

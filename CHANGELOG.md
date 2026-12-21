@@ -4,6 +4,18 @@
 
 First version.
 
+Since the first review (M9):
+
+- MIT license; the package maintainer is Juergen74 <j.mueller6@gmx.net>.
+- "Delete Contact" button at the bottom of the edit form.
+- The lists sidebar can be hidden and shown (header bar button, F9); the window
+  remembers it.
+- Preferences: open addresses in OpenStreetMap or Google Maps.
+- contactsd applies a new country code from Preferences right away, and keeps
+  working when the contacts folder is deleted and created again (restore, sync).
+- Phone numbers like `+43 (0)1 234` now match calls from `0043 1 234` (the "(0)" is
+  dropped after any country code, not only after your own).
+
 - **Contacts window** (GTK 4, libadwaita): list with sections and search, Apple-style
   contact card, editing with custom labels, photos and birthdays without year, new and
   delete (to the trash), My Card, multi-selection, drag and drop, keyboard shortcuts,

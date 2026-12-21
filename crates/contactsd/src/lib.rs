@@ -7,7 +7,9 @@
 //! - [`serve`] loads the store, builds the [`PhoneIndex`] and exports the
 //!   [`Lookup`] object at [`OBJECT_PATH`].
 //! - [`Daemon::reload`] reloads the store and emits `ContactsChanged` when
-//!   something changed; [`Daemon::watch`] calls it on file changes.
+//!   something changed; [`Daemon::watch`] calls it when a contact file or
+//!   `config.toml` changes, and re-attaches itself when the store folder (or the
+//!   config folder) is deleted and created again.
 //! - [`claim_name`] requests [`BUS_NAME`].
 #![forbid(unsafe_code)]
 
@@ -99,9 +101,16 @@ impl Snapshot {
         }
     }
 
-    /// Whether a client could see a difference between the two snapshots.
+    /// Whether a client could see a difference between the two snapshots. Only
+    /// the settings that change lookups or search results count (not My Card or
+    /// the map provider).
     fn same_as(&self, other: &Snapshot) -> bool {
-        self.contacts == other.contacts && self.index == other.index && self.config == other.config
+        let (a, b) = (&self.config, &other.config);
+        self.contacts == other.contacts
+            && self.index == other.index
+            && a.default_country_code == b.default_country_code
+            && a.sort_order == b.sort_order
+            && a.display_order == b.display_order
     }
 
     fn contact(&self, uid: &str) -> Option<&Contact> {
@@ -345,7 +354,17 @@ impl Daemon {
 
     /// Reloads config and store. If anything changed, bumps the generation and
     /// emits `ContactsChanged` and `PropertiesChanged`; returns whether it did.
+    ///
+    /// While the store folder is missing (deleted, about to be replaced) the
+    /// loaded contacts are kept, so lookups don't go blank in between.
     pub async fn reload(&self) -> anyhow::Result<bool> {
+        if !self.settings.store_dir.is_dir() {
+            info!(
+                "{} is missing; keeping the loaded contacts until it is back",
+                self.settings.store_dir.display()
+            );
+            return Ok(false);
+        }
         let iface = self.iface().await?;
         let fallback = iface.get().await.snapshot.config.clone();
         let store = Arc::clone(&self.store);
@@ -378,23 +397,32 @@ impl Daemon {
         Ok(true)
     }
 
-    /// Watches the store folder and reloads (debounced) when a contact file
-    /// changes. Dotfiles and `.tmp` files are ignored. Watching stops when the
-    /// returned guard is dropped.
+    /// Watches the store folder and `config.toml` and reloads (debounced) when a
+    /// contact file or the config changes. Dotfiles and `.tmp` files are ignored.
+    ///
+    /// The parents of the store folder and of the config folder are watched too:
+    /// when either folder is deleted and created again (a restore from backup, a
+    /// sync tool), the watcher attaches to the new folder and reloads, so no
+    /// restart or SIGHUP is needed. Watching stops when the returned guard is
+    /// dropped.
     pub fn watch(&self) -> anyhow::Result<Watcher> {
-        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<()>();
-        let mut debouncer =
+        let targets = Arc::new(WatchTargets::new(&self.settings));
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Wake>();
+        let classify = Arc::clone(&targets);
+        let debouncer =
             new_debouncer(
                 DEBOUNCE,
                 None,
                 move |result: DebounceEventResult| match result {
                     Ok(events) => {
-                        if events
+                        let wake = events
                             .iter()
                             .flat_map(|e| e.paths.iter())
-                            .any(|p| is_contact_file(p))
-                        {
-                            let _ = tx.send(());
+                            .fold(Wake::default(), |wake, path| {
+                                wake.or(classify.classify(path))
+                            });
+                        if wake.reload {
+                            let _ = tx.send(wake);
                         }
                     }
                     Err(errors) => {
@@ -405,14 +433,27 @@ impl Daemon {
                 },
             )
             .context("starting the file watcher")?;
-        debouncer
-            .watch(&self.settings.store_dir, RecursiveMode::NonRecursive)
-            .with_context(|| format!("watching {}", self.settings.store_dir.display()))?;
+        let debouncer = Arc::new(Mutex::new(debouncer));
+        let mut watched = Vec::new();
+        {
+            let mut guard = debouncer.lock().unwrap_or_else(|e| e.into_inner());
+            if !targets.attach(&mut guard, &mut watched) {
+                anyhow::bail!("watching {}", self.settings.store_dir.display());
+            }
+        }
         let daemon = self.clone();
+        let task_debouncer = Arc::clone(&debouncer);
         let task = tokio::spawn(async move {
-            while rx.recv().await.is_some() {
+            while let Some(mut wake) = rx.recv().await {
                 // Coalesce events that queued up while the last reload ran.
-                while rx.try_recv().is_ok() {}
+                while let Ok(more) = rx.try_recv() {
+                    wake = wake.or(more);
+                }
+                if wake.rewatch {
+                    info!("a watched folder was replaced; watching it again");
+                    let mut guard = task_debouncer.lock().unwrap_or_else(|e| e.into_inner());
+                    targets.attach(&mut guard, &mut watched);
+                }
                 if let Err(e) = daemon.reload().await {
                     warn!("reload failed: {e:#}");
                 }
@@ -422,6 +463,124 @@ impl Daemon {
             _debouncer: Box::new(debouncer),
             task,
         })
+    }
+}
+
+/// What a batch of file events asks the watcher to do.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct Wake {
+    /// Reload the store and config.
+    reload: bool,
+    /// A watched folder appeared, vanished or moved: watch the paths again first.
+    rewatch: bool,
+}
+
+impl Wake {
+    const NONE: Wake = Wake {
+        reload: false,
+        rewatch: false,
+    };
+    const RELOAD: Wake = Wake {
+        reload: true,
+        rewatch: false,
+    };
+    const REWATCH: Wake = Wake {
+        reload: true,
+        rewatch: true,
+    };
+
+    fn or(self, other: Wake) -> Wake {
+        Wake {
+            reload: self.reload || other.reload,
+            rewatch: self.rewatch || other.rewatch,
+        }
+    }
+}
+
+/// The paths the watcher cares about.
+#[derive(Debug)]
+struct WatchTargets {
+    store: PathBuf,
+    config_file: Option<PathBuf>,
+}
+
+impl WatchTargets {
+    fn new(settings: &Settings) -> WatchTargets {
+        WatchTargets {
+            store: settings.store_dir.clone(),
+            config_file: settings.config_file.clone(),
+        }
+    }
+
+    fn config_dir(&self) -> Option<&Path> {
+        self.config_file.as_deref().and_then(Path::parent)
+    }
+
+    /// What a changed path means.
+    fn classify(&self, path: &Path) -> Wake {
+        if path == self.store || self.config_dir() == Some(path) {
+            Wake::REWATCH
+        } else if (path.parent() == Some(self.store.as_path()) && is_contact_file(path))
+            || self.config_file.as_deref() == Some(path)
+        {
+            Wake::RELOAD
+        } else {
+            Wake::NONE
+        }
+    }
+
+    /// The folders to watch (all non-recursive), as far as they exist: the store
+    /// folder and its parent, and the config folder (or, while it doesn't exist
+    /// yet, its parent, to see it being created).
+    fn folders(&self) -> Vec<PathBuf> {
+        let mut folders: Vec<PathBuf> = Vec::new();
+        let mut add = |path: &Path| {
+            if path.is_dir() && !folders.iter().any(|f| f == path) {
+                folders.push(path.to_owned());
+            }
+        };
+        add(&self.store);
+        if let Some(parent) = self.store.parent() {
+            add(parent);
+        }
+        if let Some(dir) = self.config_dir() {
+            if dir.is_dir() {
+                add(dir);
+            } else if let Some(parent) = dir.parent() {
+                add(parent);
+            }
+        }
+        folders
+    }
+
+    /// Drops the old watches and watches [`Self::folders`] afresh (a replaced
+    /// folder is a new inode, so the old watch would see nothing). Returns
+    /// whether the store folder itself is watched.
+    fn attach<W, C>(
+        &self,
+        debouncer: &mut notify_debouncer_full::Debouncer<W, C>,
+        watched: &mut Vec<PathBuf>,
+    ) -> bool
+    where
+        W: notify_debouncer_full::notify::Watcher,
+        C: notify_debouncer_full::FileIdCache,
+    {
+        for path in watched.drain(..) {
+            // The watch may be gone already with its folder.
+            let _ = debouncer.unwatch(&path);
+        }
+        let mut store_watched = false;
+        for folder in self.folders() {
+            match debouncer.watch(&folder, RecursiveMode::NonRecursive) {
+                Ok(()) => {
+                    debug!("watching {}", folder.display());
+                    store_watched |= folder == self.store;
+                    watched.push(folder);
+                }
+                Err(e) => warn!("cannot watch {}: {e}", folder.display()),
+            }
+        }
+        store_watched
     }
 }
 
@@ -475,6 +634,26 @@ mod tests {
         assert!(!is_contact_file(Path::new("/s/.abc.vcf.tmp")));
         assert!(!is_contact_file(Path::new("/s/abc.tmp")));
         assert!(!is_contact_file(Path::new("/s/.hidden")));
+    }
+
+    #[test]
+    fn watch_targets() {
+        let targets = WatchTargets {
+            store: PathBuf::from("/d/contacts"),
+            config_file: Some(PathBuf::from("/c/contacts/config.toml")),
+        };
+        let wake = |p: &str| targets.classify(Path::new(p));
+        assert_eq!(wake("/d/contacts/a.vcf"), Wake::RELOAD);
+        assert_eq!(wake("/d/contacts/.a.vcf.tmp"), Wake::NONE);
+        assert_eq!(wake("/d/contacts"), Wake::REWATCH);
+        assert_eq!(wake("/d/other"), Wake::NONE);
+        assert_eq!(wake("/d/contacts/sub/a.vcf"), Wake::NONE);
+        assert_eq!(wake("/c/contacts/config.toml"), Wake::RELOAD);
+        assert_eq!(wake("/c/contacts/.config.toml.tmp"), Wake::NONE);
+        assert_eq!(wake("/c/contacts"), Wake::REWATCH);
+        assert_eq!(wake("/c/other.toml"), Wake::NONE);
+        assert_eq!(Wake::NONE.or(Wake::RELOAD).or(Wake::NONE), Wake::RELOAD);
+        assert_eq!(Wake::RELOAD.or(Wake::REWATCH), Wake::REWATCH);
     }
 
     #[test]

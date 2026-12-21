@@ -64,6 +64,12 @@
             <property name="title" translatable="yes">General</property>
             <child>
               <object class="GtkShortcutsShortcut">
+                <property name="title" translatable="yes">Show or hide the lists sidebar</property>
+                <property name="accelerator">F9</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkShortcutsShortcut">
                 <property name="title" translatable="yes">Preferences</property>
                 <property name="accelerator">&lt;Control&gt;comma</property>
               </object>

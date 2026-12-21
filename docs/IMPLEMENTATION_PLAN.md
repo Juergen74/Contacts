@@ -654,7 +654,7 @@ own plan when Jonny wants it.
   falling back to the imported .vcf. Contract: `docs/DBUS_API.md`. Until then, FritzMonitor
   users can keep using its .vcf import, fed by `contacts-cli export --v3 -o contacts.vcf`.
 - CardDAV sync with iCloud/Nextcloud (or vdirsyncer on the same folder).
-- Groups (vCard `CATEGORIES`) and smart lists (saved searches) in the sidebar.
+- Lists (groups): planned in Part D (M11, M12). Smart lists (saved searches) stay later.
 - Find duplicates and merge (by phone key and folded name).
 - Birthday reminders.
 - Flatpak.
@@ -686,3 +686,119 @@ Each has a default that the milestones use until Jonny decides otherwise.
    `contacts-cli lookup <a known number>`), and report any card that fails to import.
 9. **Sorting.** Default sorts by family name like Apple's default, displays "Given Family".
    Same as your Mac settings?
+
+---
+
+## Part D: Round 2 (M9–M12): lists, delete and settings
+
+Dec 21, 2026 · from Jonny's review of M1–M8; approved with all defaults on Dec 21
+([plan document](https://claude.ai/artifact/12R35FeLo5Z8B4gcztQhRi)).
+
+Same rules as Part A: one thread and one PR per milestone, CI green before merging,
+each milestone writes `docs/milestones/MN.md` with what it built and its open
+questions. FritzMonitor stays untouched, and nothing is released in this round.
+
+Order: **M9** first; then **M10** and **M11** in parallel; then **M12**.
+
+| Milestone | What you get | Size | Depends on |
+| --- | --- | --- | --- |
+| M9 Review fixes and settings | MIT license, maintainer address, Delete button in the edit form, sidebar toggle, maps setting, contactsd reloads on country code change, two lookup fixes | small | – |
+| M10 Delete several contacts | "Delete…" next to "Export…", Delete key for a multi-selection, Undo toast | small | M9 |
+| M11 Lists: data and service | lists stored as group cards, core + CLI + daemon support, tests | medium | M9 |
+| M12 Lists: sidebar UI | create, rename, delete lists, add by drag and drop, remove from list, counts | medium–large | M10, M11 |
+
+### Decisions (Dec 21, 2026)
+
+1. **List storage:** one group card per list (a `.vcf` file in the store with
+   `KIND:group` and `MEMBER:urn:uuid:…`), like Apple and iCloud. Not `CATEGORIES`.
+2. A contact can be in **several lists**.
+3. The **Delete key inside a list** asks "Remove from List" (default) or "Delete Contacts".
+4. **Undo for deletes:** yes, via a hidden `.trash/` folder in the store, emptied at the
+   next start.
+5. Existing **`CATEGORIES`** on imported cards are kept in the file but not turned into lists.
+6. **Sidebar shortcut:** F9.
+7. **"(0)" after any country code** is dropped in phone match keys (not only after the
+   own country code).
+8. **contactsd recovers by itself** when the store folder is replaced.
+9. License **MIT**; maintainer `Juergen74 <j.mueller6@gmx.net>`; German UI uses "du";
+   package name `contacts-linux` stays (check again before the first release).
+
+### M9: Review fixes and settings
+
+1. MIT `LICENSE`, crate license fields, new `packaging/copyright`, maintainer address.
+2. "Delete Contact" button at the bottom of the edit form (hidden for a new, unsaved contact).
+3. Sidebar toggle: `AdwOverlaySplitView`, header bar button, F9, remembered in the window
+   state; listed in the shortcuts window.
+4. Maps setting in Preferences + `map_provider` in `config.toml` (default
+   `openstreetmap`, or `google`); the card's address button uses it. Google uses its
+   documented search link `https://www.google.com/maps/search/?api=1&query=…`.
+5. contactsd watches `config.toml` (its folder, because the app saves it by atomic
+   rename). Test: change the country code in the file, `LookupNumber` answers with the
+   new code and `ContactsChanged` fires. Drop "(0)" after any country code (test:
+   `+43 (0)1 234` matches `0043 1 234`). contactsd re-attaches its watcher when the store
+   folder is deleted and recreated (test: replace the folder, lookups show the new
+   contacts without a restart).
+6. German strings for everything new; smoke screenshots for the edit form and preferences.
+
+**Done when:** CI green, the .deb from the Actions run installs in a fresh container
+with the new license and maintainer, screenshots show the button, toggle and setting.
+
+### M10: Delete several contacts
+
+1. Store: `delete_many` that moves files into `.trash/` and `restore` that moves them
+   back; startup empties `.trash/`.
+2. "Delete…" button on the "N Contacts Selected" page; `win.delete` works for 1 or many;
+   dialog text "Delete N contacts?" (a single contact keeps "Delete Name?").
+3. The Delete key opens the dialog for the current selection (list or card focused).
+4. Toast "N contacts deleted" with Undo; if My Card is among them, it's cleared (and
+   restored on Undo).
+5. Tests: core tests for trash/restore, a smoke test that deletes 3 of 5 and undoes it.
+
+**Done when:** deleting 5 selected contacts removes them from the list and from
+contactsd lookups, and Undo brings all 5 back.
+
+### M11: Lists: data and service
+
+1. Model: a `Group` (list) type: UID, name, member UIDs. Stored as its own `.vcf` file in
+   the store, vCard 4.0 `KIND:group` + `MEMBER:urn:uuid:…`; Apple's
+   `X-ADDRESSBOOKSERVER-KIND:group` / `X-ADDRESSBOOKSERVER-MEMBER` is read too and
+   written in 3.0 exports.
+2. Store: load lists separately from contacts; create, rename, delete a list; add and
+   remove members; members that no longer exist are skipped (and dropped on the next
+   save), so M10's delete needs no list code.
+3. A contact's file stays untouched when it is added to a list.
+4. contactsd ignores list cards for lookups, counts and search (`GetAllNumbers` unchanged).
+5. CLI: `contacts-cli lists`, `list --in "Family"`,
+   `lists add/remove/create/rename/delete`; `export --list "Family"`.
+6. Tests: round trip of a list file, Apple 3.0 group card import, contactsd ignores
+   lists, missing members.
+
+**Done when:** a list made with the CLI survives a contactsd reload and an export/import
+round trip, and lookups are unchanged.
+
+### M12: Lists: sidebar UI
+
+1. The sidebar shows "All Contacts" and then each list (alphabetical) with its count;
+   selecting a list filters the contact list and the search.
+2. "+" button at the bottom of the sidebar and "New List" (Ctrl+Shift+N): a new row
+   "Untitled List" in rename mode.
+3. Rename (double-click or right-click → Rename), delete (right-click → Delete List; the
+   contacts stay).
+4. Add to a list: drag one or several contacts onto a list in the sidebar, or
+   right-click → "Add to List" submenu.
+5. Inside a list: right-click → "Remove from List"; the Delete key asks "Remove from
+   List" (default) or "Delete Contacts".
+6. A new contact created while a list is selected goes into that list (like the Mac).
+7. Import dialog: optional "Add imported contacts to a new list" (name from the file), so
+   Mac lists can be brought over list by list.
+8. Export of a list from the sidebar's right-click menu.
+9. German strings, smoke screenshots, a UI test that creates a list, drags 2 contacts in
+   and removes one.
+
+**Done when:** a Mac list can be rebuilt on Linux in under a minute, and the list is
+still there after an app and contactsd restart.
+
+### Out of scope for this round
+
+FritzMonitor (including calling through the FRITZ!Box SIP account), smart lists (saved
+searches), CardDAV sync, and publishing a release.

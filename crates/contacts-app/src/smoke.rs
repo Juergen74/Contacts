@@ -17,7 +17,10 @@
 //! picked in the file dialog; the conflict dialog shows if contacts exist), `export`
 //! (export all contacts to `CONTACTS_SMOKE_EXPORT`, vCard 3.0 or, with
 //! `CONTACTS_SMOKE_EXPORT_V4=1`, 4.0), `my-card` (make the first contact My Card),
-//! `preferences` (open the Preferences dialog), `about` (open the About dialog).
+//! `preferences` (open the Preferences dialog), `about` (open the About dialog),
+//! `edit-delete` (open the first contact in edit mode and delete it the way the
+//! form's "Delete Contact" button does, without the confirmation dialog),
+//! `toggle-sidebar` (hide the lists sidebar as F9 does).
 //!
 //! With `--show-contact UID`, the first contact is not selected; set
 //! `CONTACTS_SMOKE_EXPECT_UID` to check which contact ends up shown.
@@ -60,6 +63,10 @@ pub enum Mode {
     Preferences,
     /// Open the About dialog.
     About,
+    /// Delete the first contact from its edit form.
+    EditDelete,
+    /// Toggle the lists sidebar (F9).
+    ToggleSidebar,
 }
 
 impl Mode {
@@ -76,6 +83,8 @@ impl Mode {
             "my-card" => Some(Mode::MyCard),
             "preferences" => Some(Mode::Preferences),
             "about" => Some(Mode::About),
+            "edit-delete" => Some(Mode::EditDelete),
+            "toggle-sidebar" => Some(Mode::ToggleSidebar),
             _ => None,
         }
     }
@@ -185,6 +194,27 @@ pub fn run(
                     Mode::MyCard => window.make_selected_my_card(),
                     Mode::Preferences => window.show_preferences(),
                     Mode::About => window.show_about(),
+                    Mode::ToggleSidebar => {
+                        if let Err(err) =
+                            WidgetExt::activate_action(&window, "win.toggle-sidebar", None)
+                        {
+                            eprintln!("smoke test: {err}");
+                            ok.set(false);
+                        }
+                    }
+                    Mode::EditDelete => {
+                        window.begin_edit();
+                        let has_button = window.edit_form_has_delete_button();
+                        eprintln!("smoke test: edit form delete button: {has_button}");
+                        let deleted = has_button
+                            && window
+                                .selected_uid()
+                                .is_some_and(|uid| window.delete_contact_now(&uid, true));
+                        if !deleted {
+                            eprintln!("smoke test: deleting from the edit form failed");
+                            ok.set(false);
+                        }
+                    }
                     Mode::Delete => {
                         let deleted = window
                             .selected_uid()
@@ -234,6 +264,11 @@ fn finish(app: &adw::Application, window: &ContactsWindow, ok: &Cell<bool>, mode
         "smoke test: {count} contacts, card shown: {card}, editing: {editing}, size {}x{}",
         window.width(),
         window.height()
+    );
+    eprintln!(
+        "smoke test: sidebar shown: {}, delete button: {}",
+        window.sidebar_shown(),
+        window.edit_form_has_delete_button()
     );
     let help = window.help_overlay().is_some();
     let me = window.config().me_uid;
@@ -319,6 +354,8 @@ mod tests {
         assert_eq!(Mode::parse("delete"), Some(Mode::Delete));
         assert_eq!(Mode::parse("import"), Some(Mode::Import));
         assert_eq!(Mode::parse("preferences"), Some(Mode::Preferences));
+        assert_eq!(Mode::parse("edit-delete"), Some(Mode::EditDelete));
+        assert_eq!(Mode::parse("toggle-sidebar"), Some(Mode::ToggleSidebar));
         assert_eq!(Mode::parse("bogus"), None);
     }
 

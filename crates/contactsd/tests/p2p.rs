@@ -291,6 +291,171 @@ async fn file_watcher() {
         .is_empty());
 }
 
+/// M9: a new country code in `config.toml` applies without a restart, also when
+/// the config folder only appears after the daemon started.
+#[tokio::test]
+async fn config_change_reloads() {
+    let env = TestEnv::new(&[]);
+    write_card(
+        &env.store(),
+        "c.vcf",
+        &card("c", "Carla Config", "030 555-0192"),
+    );
+    let (daemon, proxy, _server) = start(&env).await;
+    let _watcher = daemon.watch().expect("watch");
+    let mut changed = proxy.receive_contacts_changed().await.expect("subscribe");
+    assert_eq!(
+        proxy.lookup_number("+49 30 5550192").await.expect("call"),
+        ["Carla Config"]
+    );
+
+    // The config folder does not exist yet: the daemon sees it appear.
+    let config_file = env.settings().config_file.expect("config path");
+    let config = contacts_core::Config {
+        default_country_code: "43".into(),
+        ..contacts_core::Config::default()
+    };
+    config.save(&config_file).expect("save");
+    let signal = tokio::time::timeout(CHANGE_TIMEOUT * 2, changed.next())
+        .await
+        .expect("ContactsChanged after the country code changed")
+        .expect("stream");
+    assert_eq!(signal.args().expect("args").generation, 2);
+    assert_eq!(
+        proxy.lookup_number("+43 30 5550192").await.expect("call"),
+        ["Carla Config"]
+    );
+    assert!(proxy
+        .lookup_number("+49 30 5550192")
+        .await
+        .expect("call")
+        .is_empty());
+
+    // Saved again the way the app saves it (atomic rename), now Switzerland.
+    let config = contacts_core::Config {
+        default_country_code: "41".into(),
+        ..config
+    };
+    config.save(&config_file).expect("save");
+    let signal = tokio::time::timeout(CHANGE_TIMEOUT, changed.next())
+        .await
+        .expect("ContactsChanged within 1 s")
+        .expect("stream");
+    assert_eq!(signal.args().expect("args").generation, 3);
+    assert_eq!(
+        proxy.lookup_number("0041 30 5550192").await.expect("call"),
+        ["Carla Config"]
+    );
+
+    // A setting that lookups don't use (the map provider) is no change.
+    let config = contacts_core::Config {
+        map_provider: contacts_core::MapProvider::Google,
+        ..config
+    };
+    config.save(&config_file).expect("save");
+    assert!(
+        tokio::time::timeout(Duration::from_millis(1500), changed.next())
+            .await
+            .is_err(),
+        "no signal for the map provider"
+    );
+}
+
+/// M9: the store folder deleted and created again (restore, sync tool) is picked
+/// up without a restart, and the new folder is watched from then on.
+#[tokio::test]
+async fn replaced_store_folder_is_watched_again() {
+    let env = TestEnv::new(&[]);
+    let store = env.store();
+    write_card(&store, "old.vcf", &card("old", "Otto Old", "030 555-0193"));
+    let (daemon, proxy, _server) = start(&env).await;
+    let _watcher = daemon.watch().expect("watch");
+    let mut changed = proxy.receive_contacts_changed().await.expect("subscribe");
+
+    // Build the replacement next to it, then swap the folders.
+    let fresh = env.dir.path().join("contacts.restore");
+    fs::create_dir(&fresh).expect("mkdir");
+    write_card(&fresh, "new.vcf", &card("new", "Nina New", "030 555-0194"));
+    fs::rename(&store, env.dir.path().join("contacts.old")).expect("move away");
+    fs::rename(&fresh, &store).expect("move in");
+
+    let signal = tokio::time::timeout(CHANGE_TIMEOUT * 2, changed.next())
+        .await
+        .expect("ContactsChanged after the folder was replaced")
+        .expect("stream");
+    let generation = signal.args().expect("args").generation;
+    assert_eq!(
+        proxy.lookup_number("030 555-0194").await.expect("call"),
+        ["Nina New"]
+    );
+    assert!(proxy
+        .lookup_number("030 555-0193")
+        .await
+        .expect("call")
+        .is_empty());
+
+    // The new folder is watched: a card written into it shows up.
+    write_card(
+        &store,
+        "more.vcf",
+        &card("more", "Mia More", "030 555-0195"),
+    );
+    let signal = tokio::time::timeout(CHANGE_TIMEOUT, changed.next())
+        .await
+        .expect("ContactsChanged for the new folder")
+        .expect("stream");
+    assert!(signal.args().expect("args").generation > generation);
+    assert_eq!(
+        proxy.lookup_number("030 555-0195").await.expect("call"),
+        ["Mia More"]
+    );
+
+    // Deleted and created again (rm -rf, then a re-import).
+    fs::remove_dir_all(&store).expect("rm -rf");
+    // While the folder is gone, the loaded contacts stay.
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(
+        proxy.lookup_number("030 555-0195").await.expect("call"),
+        ["Mia More"]
+    );
+    fs::create_dir(&store).expect("mkdir");
+    write_card(
+        &store,
+        "back.vcf",
+        &card("back", "Bea Back", "030 555-0196"),
+    );
+    let deadline = Instant::now() + CHANGE_TIMEOUT * 3;
+    loop {
+        let names = proxy.lookup_number("030 555-0196").await.expect("call");
+        if names == ["Bea Back"] {
+            break;
+        }
+        assert!(Instant::now() < deadline, "recreated folder not picked up");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(proxy
+        .lookup_number("030 555-0195")
+        .await
+        .expect("call")
+        .is_empty());
+}
+
+/// M9: "(0)" after a foreign country code is dropped too.
+#[tokio::test]
+async fn trunk_zero_after_any_country_code() {
+    let env = TestEnv::new(&[]);
+    write_card(
+        &env.store(),
+        "wien.vcf",
+        &card("wien", "Wiener Freund", "+43 (0)1 5550150"),
+    );
+    let (_daemon, proxy, _server) = start(&env).await;
+    assert_eq!(
+        proxy.lookup_number("0043 1 5550150").await.expect("call"),
+        ["Wiener Freund"]
+    );
+}
+
 #[tokio::test]
 async fn missing_store_is_created() {
     let dir = tempfile::tempdir().expect("tempdir");

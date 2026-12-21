@@ -27,274 +27,274 @@ template $ContactsWindow: Adw.ApplicationWindow {
   }
 
   content: Adw.ToastOverlay toast_overlay {
-    child: Adw.NavigationSplitView outer_split {
-      show-content: true;
+    child: Adw.OverlaySplitView outer_split {
       min-sidebar-width: 180;
       max-sidebar-width: 240;
 
-      sidebar: Adw.NavigationPage {
-        title: _("Lists");
-        tag: "groups";
+      sidebar: Adw.ToolbarView {
+        [top]
+        Adw.HeaderBar {
+          title-widget: Adw.WindowTitle {
+            title: _("Lists");
+          };
+        }
 
-        child: Adw.ToolbarView {
-          [top]
-          Adw.HeaderBar {}
+        content: ScrolledWindow {
+          hscrollbar-policy: never;
 
-          content: ScrolledWindow {
-            hscrollbar-policy: never;
+          child: ListBox groups_list {
+            selection-mode: browse;
 
-            child: ListBox groups_list {
-              selection-mode: browse;
+            styles [
+              "navigation-sidebar",
+            ]
 
-              styles [
-                "navigation-sidebar",
-              ]
+            ListBoxRow all_contacts_row {
+              child: Box {
+                spacing: 12;
 
-              ListBoxRow all_contacts_row {
-                child: Box {
-                  spacing: 12;
+                Image {
+                  icon-name: "x-office-address-book-symbolic";
+                }
 
-                  Image {
-                    icon-name: "x-office-address-book-symbolic";
-                  }
+                Label {
+                  label: _("All Contacts");
+                  xalign: 0;
+                  hexpand: true;
+                  ellipsize: end;
+                }
 
-                  Label {
-                    label: _("All Contacts");
-                    xalign: 0;
-                    hexpand: true;
-                    ellipsize: end;
-                  }
+                Label all_count_label {
+                  label: "0";
 
-                  Label all_count_label {
-                    label: "0";
+                  styles [
+                    "dim-label",
+                  ]
+                }
+              };
+            }
+          };
+        };
+      };
+
+      content: Adw.NavigationSplitView inner_split {
+        min-sidebar-width: 260;
+        max-sidebar-width: 360;
+        sidebar-width-fraction: 0.35;
+
+        sidebar: Adw.NavigationPage list_page {
+          title: _("All Contacts");
+          tag: "list";
+
+          child: Adw.ToolbarView {
+            [top]
+            Adw.HeaderBar {
+              [start]
+              ToggleButton sidebar_button {
+                icon-name: "sidebar-show-symbolic";
+                tooltip-text: _("Show or Hide Lists (F9)");
+                action-name: "win.toggle-sidebar";
+              }
+
+              [start]
+              MenuButton main_menu_button {
+                icon-name: "open-menu-symbolic";
+                tooltip-text: _("Main Menu");
+                menu-model: main_menu;
+                primary: true;
+              }
+
+              [end]
+              Button new_button {
+                icon-name: "list-add-symbolic";
+                tooltip-text: _("New Contact (Ctrl+N)");
+                action-name: "win.new";
+              }
+            }
+
+            [top]
+            SearchBar search_bar {
+              search-mode-enabled: true;
+
+              child: SearchEntry search_entry {
+                placeholder-text: _("Search");
+                hexpand: true;
+              };
+            }
+
+            content: Stack list_stack {
+              StackPage {
+                name: "list";
+
+                child: ScrolledWindow {
+                  hscrollbar-policy: never;
+
+                  child: ListView contact_list {
+                    styles [
+                      "navigation-sidebar",
+                    ]
+                  };
+                };
+              }
+
+              StackPage {
+                name: "empty";
+
+                child: Adw.StatusPage {
+                  icon-name: "x-office-address-book-symbolic";
+                  title: _("No Contacts");
+                  description: _("Import your contacts with Ctrl+I");
+
+                  child: Button import_button {
+                    label: _("Import…");
+                    halign: center;
+                    action-name: "win.import";
 
                     styles [
-                      "dim-label",
+                      "pill",
+                      "suggested-action",
                     ]
-                  }
+                  };
+
+                  styles [
+                    "compact",
+                  ]
+                };
+              }
+
+              StackPage {
+                name: "no-results";
+
+                child: Adw.StatusPage {
+                  icon-name: "edit-find-symbolic";
+                  title: _("No Results");
+                  description: _("Try a different search");
+
+                  styles [
+                    "compact",
+                  ]
+                };
+              }
+
+              StackPage {
+                name: "error";
+
+                child: Adw.StatusPage store_error_page {
+                  icon-name: "dialog-error-symbolic";
+                  title: _("Cannot Open Contacts");
+
+                  styles [
+                    "compact",
+                  ]
                 };
               }
             };
           };
         };
-      };
 
-      content: Adw.NavigationPage {
-        title: _("Contacts");
-        tag: "contacts";
+        content: Adw.NavigationPage card_page {
+          title: _("Contact");
+          tag: "card";
 
-        child: Adw.NavigationSplitView inner_split {
-          min-sidebar-width: 260;
-          max-sidebar-width: 360;
-          sidebar-width-fraction: 0.35;
+          child: Adw.ToolbarView {
+            [top]
+            Adw.HeaderBar {
+              show-title: false;
+              // The list's own back button leads to the lists; the card's only back to the list.
+              show-back-button: bind inner_split.collapsed;
 
-          sidebar: Adw.NavigationPage list_page {
-            title: _("All Contacts");
-            tag: "list";
-
-            child: Adw.ToolbarView {
-              [top]
-              Adw.HeaderBar {
-                [start]
-                MenuButton main_menu_button {
-                  icon-name: "open-menu-symbolic";
-                  tooltip-text: _("Main Menu");
-                  menu-model: main_menu;
-                  primary: true;
-                }
-
-                [end]
-                Button new_button {
-                  icon-name: "list-add-symbolic";
-                  tooltip-text: _("New Contact (Ctrl+N)");
-                  action-name: "win.new";
-                }
+              [start]
+              Button cancel_button {
+                label: _("Cancel");
+                tooltip-text: _("Discard changes (Escape)");
+                action-name: "win.cancel";
+                visible: false;
               }
 
-              [top]
-              SearchBar search_bar {
-                search-mode-enabled: true;
+              [end]
+              Button done_button {
+                label: _("Done");
+                tooltip-text: _("Save changes (Ctrl+L)");
+                action-name: "win.done";
+                visible: false;
 
-                child: SearchEntry search_entry {
-                  placeholder-text: _("Search");
-                  hexpand: true;
+                styles [
+                  "suggested-action",
+                ]
+              }
+
+              [end]
+              MenuButton card_menu_button {
+                icon-name: "view-more-symbolic";
+                tooltip-text: _("Contact Menu");
+                menu-model: card_menu;
+              }
+
+              [end]
+              Button edit_button {
+                label: _("Edit");
+                tooltip-text: _("Edit this contact (Ctrl+L)");
+                action-name: "win.edit";
+              }
+            }
+
+            content: Stack card_stack {
+              StackPage {
+                name: "none";
+
+                child: Adw.StatusPage {
+                  icon-name: "avatar-default-symbolic";
+                  title: _("No Contact Selected");
+
+                  styles [
+                    "compact",
+                  ]
                 };
               }
 
-              content: Stack list_stack {
-                StackPage {
-                  name: "list";
+              StackPage {
+                name: "multi";
 
-                  child: ScrolledWindow {
-                    hscrollbar-policy: never;
+                child: Adw.StatusPage multi_page {
+                  icon-name: "system-users-symbolic";
 
-                    child: ListView contact_list {
-                      styles [
-                        "navigation-sidebar",
-                      ]
-                    };
-                  };
-                }
-
-                StackPage {
-                  name: "empty";
-
-                  child: Adw.StatusPage {
-                    icon-name: "x-office-address-book-symbolic";
-                    title: _("No Contacts");
-                    description: _("Import your contacts with Ctrl+I");
-
-                    child: Button import_button {
-                      label: _("Import…");
-                      halign: center;
-                      action-name: "win.import";
-
-                      styles [
-                        "pill",
-                        "suggested-action",
-                      ]
-                    };
+                  child: Button {
+                    label: _("Export…");
+                    halign: center;
+                    action-name: "win.export-selected";
 
                     styles [
-                      "compact",
+                      "pill",
                     ]
                   };
-                }
-
-                StackPage {
-                  name: "no-results";
-
-                  child: Adw.StatusPage {
-                    icon-name: "edit-find-symbolic";
-                    title: _("No Results");
-                    description: _("Try a different search");
-
-                    styles [
-                      "compact",
-                    ]
-                  };
-                }
-
-                StackPage {
-                  name: "error";
-
-                  child: Adw.StatusPage store_error_page {
-                    icon-name: "dialog-error-symbolic";
-                    title: _("Cannot Open Contacts");
-
-                    styles [
-                      "compact",
-                    ]
-                  };
-                }
-              };
-            };
-          };
-
-          content: Adw.NavigationPage card_page {
-            title: _("Contact");
-            tag: "card";
-
-            child: Adw.ToolbarView {
-              [top]
-              Adw.HeaderBar {
-                show-title: false;
-                // The list's own back button leads to the lists; the card's only back to the list.
-                show-back-button: bind inner_split.collapsed;
-
-                [start]
-                Button cancel_button {
-                  label: _("Cancel");
-                  tooltip-text: _("Discard changes (Escape)");
-                  action-name: "win.cancel";
-                  visible: false;
-                }
-
-                [end]
-                Button done_button {
-                  label: _("Done");
-                  tooltip-text: _("Save changes (Ctrl+L)");
-                  action-name: "win.done";
-                  visible: false;
 
                   styles [
-                    "suggested-action",
+                    "compact",
                   ]
-                }
-
-                [end]
-                MenuButton card_menu_button {
-                  icon-name: "view-more-symbolic";
-                  tooltip-text: _("Contact Menu");
-                  menu-model: card_menu;
-                }
-
-                [end]
-                Button edit_button {
-                  label: _("Edit");
-                  tooltip-text: _("Edit this contact (Ctrl+L)");
-                  action-name: "win.edit";
-                }
+                };
               }
 
-              content: Stack card_stack {
-                StackPage {
-                  name: "none";
+              StackPage {
+                name: "card";
 
-                  child: Adw.StatusPage {
-                    icon-name: "avatar-default-symbolic";
-                    title: _("No Contact Selected");
+                child: ScrolledWindow card_scroller {
+                  hscrollbar-policy: never;
 
-                    styles [
-                      "compact",
-                    ]
-                  };
-                }
+                  child: Adw.Clamp {
+                    maximum-size: 600;
+                    tightening-threshold: 400;
 
-                StackPage {
-                  name: "multi";
-
-                  child: Adw.StatusPage multi_page {
-                    icon-name: "system-users-symbolic";
-
-                    child: Button {
-                      label: _("Export…");
-                      halign: center;
-                      action-name: "win.export-selected";
-
-                      styles [
-                        "pill",
-                      ]
-                    };
-
-                    styles [
-                      "compact",
-                    ]
-                  };
-                }
-
-                StackPage {
-                  name: "card";
-
-                  child: ScrolledWindow card_scroller {
-                    hscrollbar-policy: never;
-
-                    child: Adw.Clamp {
-                      maximum-size: 600;
-                      tightening-threshold: 400;
-
-                      child: Box card_box {
-                        orientation: vertical;
-                        margin-top: 24;
-                        margin-bottom: 24;
-                        margin-start: 12;
-                        margin-end: 12;
-                        spacing: 18;
-                      };
+                    child: Box card_box {
+                      orientation: vertical;
+                      margin-top: 24;
+                      margin-bottom: 24;
+                      margin-start: 12;
+                      margin-end: 12;
+                      spacing: 18;
                     };
                   };
-                }
-              };
+                };
+              }
             };
           };
         };
