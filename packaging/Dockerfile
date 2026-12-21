@@ -41,3 +41,10 @@ RUN arch="$(uname -m)-unknown-linux-gnu" \
         --default-toolchain stable --component rustfmt,clippy \
     && rm /tmp/rustup-init \
     && chmod -R a+rX /opt/rustup /opt/cargo
+
+# dbus-daemon (for the tests) needs the build user in /etc/passwd.
+ARG BUILD_UID=1000
+ARG BUILD_GID=1000
+RUN if ! getent group "$BUILD_GID" >/dev/null; then groupadd -g "$BUILD_GID" builder; fi \
+    && if ! getent passwd "$BUILD_UID" >/dev/null; then \
+        useradd -u "$BUILD_UID" -g "$BUILD_GID" -M -d /tmp builder; fi

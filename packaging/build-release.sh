@@ -42,6 +42,8 @@ output_dir="$(cd "$output_dir" && pwd)"
 
 "$container" build \
     "${build_options[@]}" \
+    --build-arg BUILD_UID="$(id -u)" \
+    --build-arg BUILD_GID="$(id -g)" \
     --file "$repo_dir/packaging/Dockerfile" \
     --tag "$image" \
     "$repo_dir/packaging"
