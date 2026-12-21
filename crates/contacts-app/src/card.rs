@@ -56,6 +56,8 @@ pub struct Card {
     pub copy_text: String,
     /// The labeled rows, in Apple's order: phones, emails, URLs, addresses, dates, note, categories.
     pub sections: Vec<CardSection>,
+    /// This is the user's own card (`me_uid`), shown with a "My Card" tag.
+    pub is_me: bool,
 }
 
 /// The translated text for a field label.
@@ -347,6 +349,7 @@ pub fn build_card(contact: &Contact, config: &Config) -> Card {
             .map(|e| mailto_uri(e)),
         copy_text: copy_lines.join("\n"),
         sections,
+        is_me: config.me_uid.as_deref() == Some(contact.uid.as_str()),
     }
 }
 

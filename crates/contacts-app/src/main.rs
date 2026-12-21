@@ -4,9 +4,12 @@
 mod card;
 mod card_view;
 mod contact_object;
+mod dnd;
 mod edit_view;
+mod prefs;
 mod smoke;
 mod state;
+mod transfer;
 mod window;
 
 use adw::prelude::*;
@@ -49,7 +52,7 @@ fn main() -> glib::ExitCode {
         None => smoke::Mode::View,
         Some(Some(mode)) => mode,
         Some(None) => {
-            eprintln!("unknown --smoke-test mode; use view, edit, new, edit-save or delete");
+            eprintln!("unknown --smoke-test mode; see src/smoke.rs for the list");
             return glib::ExitCode::from(2);
         }
     };
@@ -91,6 +94,10 @@ fn main() -> glib::ExitCode {
         app.set_accels_for_action("win.new", &["<Control>n"]);
         app.set_accels_for_action("win.edit", &["<Control>l"]);
         app.set_accels_for_action("win.cancel", &["Escape"]);
+        app.set_accels_for_action("win.import", &["<Control>i"]);
+        app.set_accels_for_action("win.export-selected", &["<Control>e"]);
+        app.set_accels_for_action("win.preferences", &["<Control>comma"]);
+        app.set_accels_for_action("win.show-help-overlay", &["<Control>question"]);
         app.set_accels_for_action("window.close", &["<Control>w"]);
         app.set_accels_for_action("app.quit", &["<Control>q"]);
         let quit = gio::ActionEntry::builder("quit")
@@ -98,6 +105,7 @@ fn main() -> glib::ExitCode {
             .build();
         app.add_action_entries([quit]);
     });
+    app.connect_shutdown(|_| dnd::clear_drag_dir());
 
     let smoke_ok = Rc::new(Cell::new(true));
     app.connect_command_line(glib::clone!(
@@ -140,13 +148,23 @@ fn handle_command_line(
         None => ContactsWindow::new(app, Paths::resolve(store.as_deref()), !smoke_test),
     };
     if smoke_test {
-        smoke::run(app, &window, smoke_ok.clone(), smoke_mode);
+        smoke::run(
+            app,
+            &window,
+            smoke_ok.clone(),
+            smoke_mode,
+            show_contact.is_none(),
+        );
     }
     window.present();
     if let Some(uid) = show_contact {
-        if !window.show_contact(&uid) {
-            tracing::error!("no contact with UID {uid}");
-            return glib::ExitCode::FAILURE;
+        if window.is_editing() {
+            tracing::info!("not showing {uid}: a contact is being edited");
+        } else if window.show_contact(&uid) {
+            tracing::info!("showing contact {uid}");
+        } else {
+            tracing::warn!("no contact with UID {uid}");
+            window.show_toast(&gettextrs::gettext("Contact not found"));
         }
     }
     glib::ExitCode::SUCCESS

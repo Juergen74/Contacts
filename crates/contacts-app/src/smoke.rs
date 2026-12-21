@@ -12,7 +12,15 @@
 //! edit mode), `new` (start a new contact), `edit-save` (edit the first contact, set
 //! its job title to `CONTACTS_SMOKE_JOB_TITLE` or "Smoke Test" and, if set, its first
 //! name to `CONTACTS_SMOKE_GIVEN_NAME`, then save), `delete`
-//! (move the first contact to the trash, without the confirmation dialog).
+//! (move the first contact to the trash, without the confirmation dialog),
+//! `import` (import the files in `CONTACTS_SMOKE_IMPORT`, separated by `:`, as if
+//! picked in the file dialog; the conflict dialog shows if contacts exist), `export`
+//! (export all contacts to `CONTACTS_SMOKE_EXPORT`, vCard 3.0 or, with
+//! `CONTACTS_SMOKE_EXPORT_V4=1`, 4.0), `my-card` (make the first contact My Card),
+//! `preferences` (open the Preferences dialog), `about` (open the About dialog).
+//!
+//! With `--show-contact UID`, the first contact is not selected; set
+//! `CONTACTS_SMOKE_EXPECT_UID` to check which contact ends up shown.
 
 use crate::window::ContactsWindow;
 use adw::prelude::*;
@@ -41,6 +49,16 @@ pub enum Mode {
     EditSave,
     /// Delete the first contact.
     Delete,
+    /// Import files.
+    Import,
+    /// Export all contacts to a file.
+    Export,
+    /// Make the first contact My Card.
+    MyCard,
+    /// Open the Preferences dialog.
+    Preferences,
+    /// Open the About dialog.
+    About,
 }
 
 impl Mode {
@@ -52,6 +70,11 @@ impl Mode {
             "new" => Some(Mode::New),
             "edit-save" => Some(Mode::EditSave),
             "delete" => Some(Mode::Delete),
+            "import" => Some(Mode::Import),
+            "export" => Some(Mode::Export),
+            "my-card" => Some(Mode::MyCard),
+            "preferences" => Some(Mode::Preferences),
+            "about" => Some(Mode::About),
             _ => None,
         }
     }
@@ -69,7 +92,13 @@ fn parse_size(text: &str) -> Option<(i32, i32)> {
 
 /// Arms the smoke test for `window`; the app quits when it is done, and `ok` is false
 /// if it failed.
-pub fn run(app: &adw::Application, window: &ContactsWindow, ok: Rc<Cell<bool>>, mode: Mode) {
+pub fn run(
+    app: &adw::Application,
+    window: &ContactsWindow,
+    ok: Rc<Cell<bool>>,
+    mode: Mode,
+    select_first: bool,
+) {
     if let Some((w, h)) = env("CONTACTS_SMOKE_SIZE").as_deref().and_then(parse_size) {
         window.set_default_size(w, h);
     }
@@ -99,7 +128,9 @@ pub fn run(app: &adw::Application, window: &ContactsWindow, ok: Rc<Cell<bool>>, 
                 if let Some(text) = env("CONTACTS_SMOKE_SEARCH") {
                     window.search_for(&text);
                 }
-                window.select_position(0, env("CONTACTS_SMOKE_SHOW_CARD").is_some());
+                if select_first {
+                    window.select_position(0, env("CONTACTS_SMOKE_SHOW_CARD").is_some());
+                }
                 match mode {
                     Mode::View => {}
                     Mode::Edit => window.begin_edit(),
@@ -120,6 +151,39 @@ pub fn run(app: &adw::Application, window: &ContactsWindow, ok: Rc<Cell<bool>>, 
                             ok.set(false);
                         }
                     }
+                    Mode::Import => {
+                        let mut files = Vec::new();
+                        for path in env("CONTACTS_SMOKE_IMPORT").unwrap_or_default().split(':') {
+                            match std::fs::read(path) {
+                                Ok(bytes) => files.push(crate::transfer::ImportFile {
+                                    name: path.rsplit('/').next().unwrap_or(path).to_owned(),
+                                    bytes,
+                                }),
+                                Err(err) => {
+                                    eprintln!("smoke test: cannot read {path}: {err}");
+                                    ok.set(false);
+                                }
+                            }
+                        }
+                        window.start_import(files, Vec::new());
+                    }
+                    Mode::Export => match env("CONTACTS_SMOKE_EXPORT") {
+                        Some(path) => {
+                            let version = if env("CONTACTS_SMOKE_EXPORT_V4").is_some() {
+                                contacts_core::Version::V4
+                            } else {
+                                contacts_core::Version::V3
+                            };
+                            window.export_all_to(&gtk::gio::File::for_path(path), version);
+                        }
+                        None => {
+                            eprintln!("smoke test: CONTACTS_SMOKE_EXPORT is not set");
+                            ok.set(false);
+                        }
+                    },
+                    Mode::MyCard => window.make_selected_my_card(),
+                    Mode::Preferences => window.show_preferences(),
+                    Mode::About => window.show_about(),
                     Mode::Delete => {
                         let deleted = window
                             .selected_uid()
@@ -170,6 +234,26 @@ fn finish(app: &adw::Application, window: &ContactsWindow, ok: &Cell<bool>, mode
         window.width(),
         window.height()
     );
+    let help = window.help_overlay().is_some();
+    let me = window.config().me_uid;
+    eprintln!(
+        "smoke test: selected {:?}, my card {me:?}, help overlay: {help}",
+        window.selected_uid()
+    );
+    if !help {
+        eprintln!("smoke test: the keyboard shortcuts window is missing");
+        ok.set(false);
+    }
+    if let Some(expected) = env("CONTACTS_SMOKE_EXPECT_UID") {
+        if window.selected_uid().as_deref() != Some(expected.as_str()) {
+            eprintln!("smoke test: expected {expected} to be shown");
+            ok.set(false);
+        }
+    }
+    if mode == Mode::MyCard && (me.is_none() || me != window.selected_uid()) {
+        eprintln!("smoke test: My Card was not set");
+        ok.set(false);
+    }
     let expect_editing = matches!(mode, Mode::Edit | Mode::New);
     if editing != expect_editing && (count > 0 || mode == Mode::New) {
         eprintln!("smoke test: edit mode is {editing}, expected {expect_editing}");
@@ -224,6 +308,8 @@ mod tests {
         assert_eq!(Mode::parse("new"), Some(Mode::New));
         assert_eq!(Mode::parse("edit-save"), Some(Mode::EditSave));
         assert_eq!(Mode::parse("delete"), Some(Mode::Delete));
+        assert_eq!(Mode::parse("import"), Some(Mode::Import));
+        assert_eq!(Mode::parse("preferences"), Some(Mode::Preferences));
         assert_eq!(Mode::parse("bogus"), None);
     }
 

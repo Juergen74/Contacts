@@ -3,13 +3,16 @@
 use crate::card;
 use crate::card_view;
 use crate::contact_object::ContactObject;
+use crate::dnd;
 use crate::edit_view::Editor;
+use crate::prefs;
 use crate::state::WindowState;
+use crate::transfer::{self, ImportFile};
 use adw::prelude::*;
 use adw::subclass::prelude::*;
-use contacts_core::{Config, Contact, ContactDraft, Paths, Query, Store};
-use gettextrs::gettext;
-use gtk::{gio, glib};
+use contacts_core::{Config, Contact, ContactDraft, OnConflict, Paths, Query, Store};
+use gettextrs::{gettext, ngettext};
+use gtk::{gdk, gio, glib};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -37,6 +40,8 @@ mod imp {
         #[template_child]
         pub all_count_label: TemplateChild<gtk::Label>,
         #[template_child]
+        pub search_bar: TemplateChild<gtk::SearchBar>,
+        #[template_child]
         pub search_entry: TemplateChild<gtk::SearchEntry>,
         #[template_child]
         pub list_stack: TemplateChild<gtk::Stack>,
@@ -48,6 +53,8 @@ mod imp {
         pub card_page: TemplateChild<adw::NavigationPage>,
         #[template_child]
         pub card_stack: TemplateChild<gtk::Stack>,
+        #[template_child]
+        pub multi_page: TemplateChild<adw::StatusPage>,
         #[template_child]
         pub card_scroller: TemplateChild<gtk::ScrolledWindow>,
         #[template_child]
@@ -69,7 +76,7 @@ mod imp {
         pub sorter: RefCell<Option<gtk::Sorter>>,
         pub filter: RefCell<Option<gtk::CustomFilter>>,
         pub filtered: RefCell<Option<gtk::FilterListModel>>,
-        pub selection: RefCell<Option<gtk::SingleSelection>>,
+        pub selection: RefCell<Option<gtk::MultiSelection>>,
         pub query: Rc<RefCell<Option<Query>>>,
         pub config: RefCell<Config>,
         pub paths: RefCell<Option<Paths>>,
@@ -88,6 +95,8 @@ mod imp {
         pub editor: RefCell<Option<Editor>>,
         /// Set once the user agreed to close the window despite unsaved changes.
         pub close_confirmed: Cell<bool>,
+        /// The format last chosen in the export dialog (index into `EXPORT_FORMATS`).
+        pub export_format: Cell<u32>,
     }
 
     #[glib::object_subclass]
@@ -128,6 +137,27 @@ mod imp {
             klass.install_action("win.delete", None, |window, _, _| {
                 window.confirm_delete();
             });
+            klass.install_action("win.import", None, |window, _, _| {
+                window.choose_import_files();
+            });
+            klass.install_action("win.export-selected", None, |window, _, _| {
+                window.export_selected();
+            });
+            klass.install_action("win.export-all", None, |window, _, _| {
+                window.export_all();
+            });
+            klass.install_action("win.make-me", None, |window, _, _| {
+                window.make_selected_my_card();
+            });
+            klass.install_action("win.go-to-me", None, |window, _, _| {
+                window.go_to_my_card();
+            });
+            klass.install_action("win.preferences", None, |window, _, _| {
+                window.show_preferences();
+            });
+            klass.install_action("win.about", None, |window, _, _| {
+                window.show_about();
+            });
         }
 
         fn instance_init(obj: &glib::subclass::InitializingObject<Self>) {
@@ -140,6 +170,8 @@ mod imp {
             self.parent_constructed();
             self.obj().setup_list();
             self.obj().setup_delete_key();
+            self.obj().setup_escape();
+            self.obj().setup_drop_target();
             self.obj().update_actions();
         }
     }
@@ -207,7 +239,7 @@ impl ContactsWindow {
             .unwrap_or_else(gio::ListStore::new::<ContactObject>)
     }
 
-    fn selection(&self) -> Option<gtk::SingleSelection> {
+    fn selection(&self) -> Option<gtk::MultiSelection> {
         self.imp().selection.borrow().clone()
     }
 
@@ -251,18 +283,17 @@ impl ContactsWindow {
         });
         let filtered = gtk::FilterListModel::new(Some(sorted), Some(filter.clone()));
 
-        let selection = gtk::SingleSelection::new(Some(filtered.clone()));
-        selection.set_autoselect(false);
-        selection.set_can_unselect(true);
+        // Ctrl/Shift click selects several contacts (for export).
+        let selection = gtk::MultiSelection::new(Some(filtered.clone()));
 
         imp.contact_list.set_model(Some(&selection));
-        imp.contact_list.set_factory(Some(&row_factory()));
+        imp.contact_list.set_factory(Some(&row_factory(self)));
         imp.contact_list.set_header_factory(Some(&header_factory()));
 
-        selection.connect_selected_item_notify(glib::clone!(
+        selection.connect_selection_changed(glib::clone!(
             #[weak(rename_to = window)]
             self,
-            move |selection| window.on_selection_changed(selection)
+            move |_, _, _| window.on_selection_changed()
         ));
         filtered.connect_items_changed(glib::clone!(
             #[weak(rename_to = window)]
@@ -341,6 +372,8 @@ impl ContactsWindow {
                 imp.store_failed.set(false);
                 self.reload();
                 self.watch_store(&dir);
+                // reload() only updates the actions when something was loaded.
+                self.update_actions();
             }
             Err(err) => {
                 tracing::error!("cannot open the contacts folder: {err}");
@@ -400,7 +433,7 @@ impl ContactsWindow {
             }
             contacts
         };
-        let selected = self.selected_uid();
+        let selected = self.selected_uids();
         let config = imp.config.borrow().clone();
         let changed = update_list_store(&self.contacts(), loaded, &config);
         if !changed {
@@ -413,14 +446,54 @@ impl ContactsWindow {
         if let Some(filter) = imp.filter.borrow().as_ref() {
             filter.changed(gtk::FilterChange::Different);
         }
-        match selected {
-            Some(uid) if self.select_uid(&uid, false) => {}
-            _ if !imp.inner_split.is_collapsed() => self.select_position(0, false),
-            _ => self.select_none(),
-        }
+        self.restore_selection(&selected);
         // The selection may be unchanged while the contact itself changed.
         self.show_selected_card(true);
         self.update_list_stack();
+    }
+
+    /// Selects `uids` again after the list changed; if none is left, the first
+    /// contact on a wide window, nothing on a narrow one.
+    fn restore_selection(&self, uids: &[String]) {
+        let imp = self.imp();
+        let selected = match uids {
+            [] => false,
+            [uid] => self.select_uid(uid, false),
+            uids => self.select_uids(uids),
+        };
+        if !selected {
+            if imp.inner_split.is_collapsed() {
+                self.select_none();
+            } else {
+                self.select_position(0, false);
+            }
+        }
+    }
+
+    /// Re-applies the configuration to every list item (after a settings change).
+    fn refresh_items(&self) {
+        let imp = self.imp();
+        let selected = self.selected_uids();
+        let config = imp.config.borrow().clone();
+        let contacts = self.contacts();
+        for i in 0..contacts.n_items() {
+            if let Some(object) = contacts.item(i).and_downcast::<ContactObject>() {
+                object.set_contact(object.contact(), &config);
+            }
+        }
+        if let Some(sorter) = imp.sorter.borrow().as_ref() {
+            sorter.changed(gtk::SorterChange::Different);
+        }
+        let country = config.default_country_code.clone();
+        let text = imp.search_entry.text();
+        imp.query.replace(Some(Query::new(&text, &country)));
+        if let Some(filter) = imp.filter.borrow().as_ref() {
+            filter.changed(gtk::FilterChange::Different);
+        }
+        self.restore_selection(&selected);
+        self.show_selected_card(true);
+        self.update_list_stack();
+        self.update_actions();
     }
 
     fn set_search(&self, text: &str) {
@@ -464,16 +537,47 @@ impl ContactsWindow {
         imp.list_stack.set_visible_child_name(page);
     }
 
-    fn on_selection_changed(&self, selection: &gtk::SingleSelection) {
+    fn on_selection_changed(&self) {
         let imp = self.imp();
         self.show_selected_card(false);
         self.update_actions();
-        if selection.selected_item().is_some()
-            && !imp.suppress_nav.get()
-            && imp.inner_split.is_collapsed()
-        {
+        if self.selected_count() > 0 && !imp.suppress_nav.get() && imp.inner_split.is_collapsed() {
             imp.inner_split.set_show_content(true);
         }
+    }
+
+    /// The selected list item when exactly one contact is selected.
+    fn selected_item(&self) -> Option<ContactObject> {
+        let selection = self.selection()?;
+        let set = selection.selection();
+        if set.size() != 1 {
+            return None;
+        }
+        selection.item(set.nth(0)).and_downcast::<ContactObject>()
+    }
+
+    /// The selected list items, in list order.
+    fn selected_items(&self) -> Vec<ContactObject> {
+        let Some(selection) = self.selection() else {
+            return Vec::new();
+        };
+        let set = selection.selection();
+        let size = u32::try_from(set.size()).unwrap_or(u32::MAX);
+        (0..size)
+            .filter_map(|i| selection.item(set.nth(i)).and_downcast::<ContactObject>())
+            .collect()
+    }
+
+    /// The UIDs of every selected contact, in list order.
+    pub fn selected_uids(&self) -> Vec<String> {
+        self.selected_items()
+            .iter()
+            .map(ContactObject::uid)
+            .collect()
+    }
+
+    fn selected_count(&self) -> u64 {
+        self.selection().map_or(0, |s| s.selection().size())
     }
 
     /// Shows the card of the selected contact; with `force`, rebuilds it even if the
@@ -484,14 +588,21 @@ impl ContactsWindow {
             // The edit form stays until Done or Cancel.
             return;
         }
-        let item = self
-            .selection()
-            .and_then(|s| s.selected_item())
-            .and_downcast::<ContactObject>();
-        let Some(item) = item else {
+        let count = self.selected_count();
+        let Some(item) = self.selected_item() else {
             imp.shown_uid.replace(None);
-            imp.card_stack.set_visible_child_name("none");
-            imp.card_page.set_title(&gettext("Contact"));
+            if count > 1 {
+                let n = u32::try_from(count).unwrap_or(u32::MAX);
+                // Translators: {} is a number of selected contacts.
+                let title = ngettext("{} Contact Selected", "{} Contacts Selected", n)
+                    .replace("{}", &count.to_string());
+                imp.multi_page.set_title(&title);
+                imp.card_stack.set_visible_child_name("multi");
+                imp.card_page.set_title(&title);
+            } else {
+                imp.card_stack.set_visible_child_name("none");
+                imp.card_page.set_title(&gettext("Contact"));
+            }
             return;
         };
         let uid = item.uid();
@@ -500,7 +611,13 @@ impl ContactsWindow {
         }
         let card = item.with_contact(|contact| card::build_card(contact, &imp.config.borrow()));
         item.with_contact(|contact| {
-            card_view::fill_card(&imp.card_box, &card, contact.photo.as_ref());
+            card_view::fill_card(&imp.card_box, &card, contact.photo.as_ref(), |avatar| {
+                let item = item.downgrade();
+                dnd::add_drag_source(avatar, move || match item.upgrade() {
+                    Some(item) => (vec![item.contact()], vec![item.display_name()]),
+                    None => (Vec::new(), Vec::new()),
+                });
+            });
         });
         imp.card_page.set_title(&card.title);
         imp.card_stack.set_visible_child_name("card");
@@ -510,12 +627,9 @@ impl ContactsWindow {
         imp.shown_uid.replace(Some(uid));
     }
 
-    /// The UID of the selected contact.
+    /// The UID of the selected contact (only when exactly one is selected).
     pub fn selected_uid(&self) -> Option<String> {
-        self.selection()
-            .and_then(|s| s.selected_item())
-            .and_downcast::<ContactObject>()
-            .map(|c| c.uid())
+        self.selected_item().map(|c| c.uid())
     }
 
     fn with_suppressed_nav(&self, navigate: bool, f: impl FnOnce()) {
@@ -528,7 +642,7 @@ impl ContactsWindow {
     fn select_none(&self) {
         if let Some(selection) = self.selection() {
             self.with_suppressed_nav(false, || {
-                selection.set_selected(gtk::INVALID_LIST_POSITION);
+                selection.unselect_all();
             });
         }
     }
@@ -542,7 +656,9 @@ impl ContactsWindow {
         if position >= selection.n_items() {
             return;
         }
-        self.with_suppressed_nav(navigate, || selection.set_selected(position));
+        self.with_suppressed_nav(navigate, || {
+            selection.select_item(position, true);
+        });
         self.imp()
             .contact_list
             .scroll_to(position, gtk::ListScrollFlags::NONE, None);
@@ -561,7 +677,7 @@ impl ContactsWindow {
         });
         match position {
             Some(position) => {
-                if selection.selected() == position {
+                if selection.is_selected(position) && selection.selection().size() == 1 {
                     // Already selected: still navigate if asked.
                     if navigate && self.imp().inner_split.is_collapsed() {
                         self.imp().inner_split.set_show_content(true);
@@ -573,6 +689,33 @@ impl ContactsWindow {
             }
             None => false,
         }
+    }
+
+    /// Selects every contact in `uids` that is in the visible list (without
+    /// navigating). Returns whether any was found.
+    fn select_uids(&self, uids: &[String]) -> bool {
+        let Some(selection) = self.selection() else {
+            return false;
+        };
+        let wanted: std::collections::HashSet<&str> = uids.iter().map(String::as_str).collect();
+        let set = gtk::Bitset::new_empty();
+        for i in 0..selection.n_items() {
+            if selection
+                .item(i)
+                .and_downcast::<ContactObject>()
+                .is_some_and(|c| wanted.contains(c.uid().as_str()))
+            {
+                set.add(i);
+            }
+        }
+        if set.is_empty() {
+            return false;
+        }
+        let mask = gtk::Bitset::new_range(0, selection.n_items());
+        self.with_suppressed_nav(false, || {
+            selection.set_selection(&set, &mask);
+        });
+        true
     }
 
     /// Shows the card of the contact with `uid`, clearing the search if it hides it.
@@ -636,6 +779,23 @@ impl ContactsWindow {
         self.action_set_enabled("win.new", store_open && !editing);
         self.action_set_enabled("win.edit", store_open && (editing || selected));
         self.action_set_enabled("win.delete", store_open && selected && !editing);
+        let any_selected = self.selected_count() > 0;
+        let has_contacts = self.contacts().n_items() > 0;
+        self.action_set_enabled("win.import", store_open && !editing);
+        self.action_set_enabled(
+            "win.export-selected",
+            store_open && any_selected && !editing,
+        );
+        self.action_set_enabled("win.export-all", store_open && has_contacts && !editing);
+        let me = imp.config.borrow().me_uid.clone();
+        let selected_is_me = me.is_some() && me == self.selected_uid();
+        self.action_set_enabled(
+            "win.make-me",
+            store_open && selected && !editing && !selected_is_me,
+        );
+        let me_exists = me.as_deref().is_some_and(|uid| self.contact_exists(uid));
+        self.action_set_enabled("win.go-to-me", me_exists && !editing);
+        self.action_set_enabled("win.preferences", !editing);
         self.action_set_enabled("win.cancel", editing);
         self.action_set_enabled("win.done", editing && self.draft_is_valid());
         imp.edit_button.set_visible(!editing);
@@ -674,11 +834,7 @@ impl ContactsWindow {
         if self.is_editing() {
             return;
         }
-        let item = self
-            .selection()
-            .and_then(|s| s.selected_item())
-            .and_downcast::<ContactObject>();
-        let Some(item) = item else {
+        let Some(item) = self.selected_item() else {
             return;
         };
         let draft = item.with_contact(ContactDraft::edit);
@@ -862,11 +1018,7 @@ impl ContactsWindow {
         if self.is_editing() {
             return;
         }
-        let item = self
-            .selection()
-            .and_then(|s| s.selected_item())
-            .and_downcast::<ContactObject>();
-        let Some(item) = item else {
+        let Some(item) = self.selected_item() else {
             return;
         };
         let name = item.display_name();
@@ -905,7 +1057,11 @@ impl ContactsWindow {
     /// rewritten without it instead), then selects the neighbour.
     pub fn delete_contact(&self, uid: &str) -> bool {
         let imp = self.imp();
-        let position = self.selection().map(|s| s.selected());
+        let position = self
+            .selection()
+            .map(|s| s.selection())
+            .filter(|set| !set.is_empty())
+            .map(|set| set.minimum());
         let result = {
             let mut store = imp.store.borrow_mut();
             let Some(store) = store.as_mut() else {
@@ -942,6 +1098,507 @@ impl ContactsWindow {
         self.show_selected_card(true);
         self.update_actions();
         true
+    }
+
+    // ----- Import, export, My Card, settings (M7) -----
+
+    /// Escape in the search entry or the list clears the search (and keeps the
+    /// search bar, which would otherwise hide itself).
+    fn setup_escape(&self) {
+        let imp = self.imp();
+        imp.search_entry.connect_stop_search(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            move |_| window.clear_search()
+        ));
+        let controller = gtk::ShortcutController::new();
+        controller.add_shortcut(gtk::Shortcut::new(
+            gtk::ShortcutTrigger::parse_string("Escape"),
+            Some(gtk::CallbackAction::new(glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                #[upgrade_or]
+                glib::Propagation::Proceed,
+                move |_, _| {
+                    if window.imp().search_entry.text().is_empty() {
+                        glib::Propagation::Proceed
+                    } else {
+                        window.clear_search();
+                        glib::Propagation::Stop
+                    }
+                }
+            ))),
+        ));
+        imp.contact_list.add_controller(controller);
+    }
+
+    /// Empties the search field and shows every contact.
+    pub fn clear_search(&self) {
+        let imp = self.imp();
+        imp.search_bar.set_search_mode(true);
+        if !imp.search_entry.text().is_empty() {
+            imp.search_entry.set_text("");
+            self.set_search("");
+        }
+    }
+
+    /// Dropping `.vcf` files onto the window imports them (drags that start in this
+    /// window are ignored, so dragging a contact around never re-imports it).
+    fn setup_drop_target(&self) {
+        let target = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
+        target.connect_accept(|_, drop| {
+            drop.drag().is_none() && drop.formats().contains_type(gdk::FileList::static_type())
+        });
+        target.connect_drop(glib::clone!(
+            #[weak(rename_to = window)]
+            self,
+            #[upgrade_or]
+            false,
+            move |_, value, _, _| {
+                let Ok(list) = value.get::<gdk::FileList>() else {
+                    return false;
+                };
+                window.import_gio_files(list.files());
+                true
+            }
+        ));
+        self.imp().toast_overlay.add_controller(target);
+    }
+
+    /// Opens the file chooser for `.vcf` files to import.
+    pub fn choose_import_files(&self) {
+        if self.is_editing() || self.imp().store.borrow().is_none() {
+            return;
+        }
+        let filter = gtk::FileFilter::new();
+        filter.set_name(Some(&gettext("vCard Files")));
+        filter.add_mime_type("text/vcard");
+        filter.add_mime_type("text/x-vcard");
+        filter.add_mime_type("text/directory");
+        filter.add_suffix("vcf");
+        filter.add_suffix("vcard");
+        let filters = gio::ListStore::new::<gtk::FileFilter>();
+        filters.append(&filter);
+        let dialog = gtk::FileDialog::builder()
+            .title(gettext("Import Contacts"))
+            .accept_label(gettext("Import"))
+            .modal(true)
+            .filters(&filters)
+            .default_filter(&filter)
+            .build();
+        dialog.open_multiple(
+            Some(self),
+            gio::Cancellable::NONE,
+            glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |result| match result {
+                    Ok(model) => {
+                        let files = (0..model.n_items())
+                            .filter_map(|i| model.item(i).and_downcast::<gio::File>())
+                            .collect();
+                        window.import_gio_files(files);
+                    }
+                    Err(err) => {
+                        if !err.matches(gtk::DialogError::Dismissed) {
+                            tracing::warn!("file dialog failed: {err}");
+                        }
+                    }
+                }
+            ),
+        );
+    }
+
+    /// Reads the given files and imports them.
+    fn import_gio_files(&self, files: Vec<gio::File>) {
+        let mut read = Vec::new();
+        let mut failed = Vec::new();
+        for file in files {
+            let name = file
+                .basename()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| file.uri().to_string());
+            match file.load_contents(gio::Cancellable::NONE) {
+                Ok((bytes, _)) => read.push(ImportFile {
+                    name,
+                    bytes: bytes.to_vec(),
+                }),
+                Err(err) => failed.push(format!("{name}: {err}")),
+            }
+        }
+        self.start_import(read, failed);
+    }
+
+    /// Imports `files`, first asking what to do with contacts that already exist.
+    /// `failed` lists files that could not be read.
+    pub fn start_import(&self, files: Vec<ImportFile>, failed: Vec<String>) {
+        if self.is_editing() {
+            return;
+        }
+        let conflicts = {
+            let mut store = self.imp().store.borrow_mut();
+            let Some(store) = store.as_mut() else {
+                return;
+            };
+            transfer::count_conflicts(store, &files)
+        };
+        if conflicts == 0 {
+            self.import_now(&files, OnConflict::Replace, failed);
+            return;
+        }
+        let n = u32::try_from(conflicts).unwrap_or(u32::MAX);
+        let body = ngettext(
+            "One of the imported contacts is already in Contacts. Replace it with the imported version?",
+            "{} of the imported contacts are already in Contacts. Replace them with the imported versions?",
+            n,
+        )
+        .replace("{}", &conflicts.to_string());
+        let dialog = adw::AlertDialog::new(Some(&gettext("Contacts Already Exist")), Some(&body));
+        dialog.add_responses(&[
+            ("cancel", &gettext("Cancel")),
+            ("keep-both", &gettext("Keep Both")),
+            ("skip", &gettext("Skip")),
+            ("replace", &gettext("Replace")),
+        ]);
+        dialog.set_response_appearance("replace", adw::ResponseAppearance::Suggested);
+        dialog.set_default_response(Some("replace"));
+        dialog.set_close_response("cancel");
+        dialog.connect_response(
+            None,
+            glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |_, response| {
+                    let on_conflict = match response {
+                        "replace" => OnConflict::Replace,
+                        "skip" => OnConflict::Skip,
+                        "keep-both" => OnConflict::KeepBoth,
+                        _ => return,
+                    };
+                    window.import_now(&files, on_conflict, failed.clone());
+                }
+            ),
+        );
+        dialog.present(Some(self));
+    }
+
+    /// Imports without asking, reloads, selects the first imported contact and shows
+    /// the report as a toast.
+    pub fn import_now(&self, files: &[ImportFile], on_conflict: OnConflict, failed: Vec<String>) {
+        let mut report = {
+            let mut store = self.imp().store.borrow_mut();
+            let Some(store) = store.as_mut() else {
+                return;
+            };
+            transfer::import_files(store, files, on_conflict)
+        };
+        report.failed.extend(failed);
+        tracing::info!(
+            "imported: {} added, {} replaced, {} skipped, {} failed",
+            report.added.len(),
+            report.replaced.len(),
+            report.skipped.len(),
+            report.failed.len()
+        );
+        for failure in &report.failed {
+            tracing::warn!("import failed: {failure}");
+        }
+        self.reload();
+        if let Some(uid) = transfer::first_imported(&report) {
+            self.show_contact(uid);
+        }
+        let toast = adw::Toast::new(&transfer::report_summary(&report));
+        if !report.failed.is_empty() {
+            toast.set_button_label(Some(&gettext("Details")));
+            toast.set_timeout(10);
+            let details = transfer::report_details(&report);
+            toast.connect_button_clicked(glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |_| window.show_import_details(&details)
+            ));
+        }
+        self.imp().toast_overlay.add_toast(toast);
+        self.update_actions();
+    }
+
+    fn show_import_details(&self, details: &str) {
+        let dialog = adw::AlertDialog::new(Some(&gettext("Import Problems")), None);
+        let view = gtk::TextView::new();
+        view.set_editable(false);
+        view.set_cursor_visible(false);
+        view.set_wrap_mode(gtk::WrapMode::WordChar);
+        view.set_monospace(true);
+        view.buffer().set_text(details);
+        let scroller = gtk::ScrolledWindow::builder()
+            .child(&view)
+            .min_content_height(120)
+            .max_content_height(300)
+            .propagate_natural_height(true)
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .build();
+        scroller.add_css_class("card");
+        dialog.set_extra_child(Some(&scroller));
+        dialog.add_response("close", &gettext("Close"));
+        dialog.present(Some(self));
+    }
+
+    /// The contacts and names to drag when the row of `uid` is dragged: the whole
+    /// selection if that row is part of it, else only that contact.
+    fn drag_contacts(&self, uid: &str) -> (Vec<Contact>, Vec<String>) {
+        let selected = self.selected_items();
+        let items: Vec<ContactObject> = if selected.iter().any(|c| c.uid() == uid) {
+            selected
+        } else {
+            self.find_item(uid).into_iter().collect()
+        };
+        (
+            items.iter().map(ContactObject::contact).collect(),
+            items.iter().map(ContactObject::display_name).collect(),
+        )
+    }
+
+    fn find_item(&self, uid: &str) -> Option<ContactObject> {
+        let contacts = self.contacts();
+        (0..contacts.n_items())
+            .filter_map(|i| contacts.item(i).and_downcast::<ContactObject>())
+            .find(|c| c.uid() == uid)
+    }
+
+    fn contact_exists(&self, uid: &str) -> bool {
+        self.find_item(uid).is_some()
+    }
+
+    /// "Export Selected…": the selected contacts.
+    pub fn export_selected(&self) {
+        let items = self.selected_items();
+        if !items.is_empty() {
+            self.export_dialog(items);
+        }
+    }
+
+    /// "Export All…": every contact, in list order.
+    pub fn export_all(&self) {
+        let Some(sorted) = self
+            .imp()
+            .filtered
+            .borrow()
+            .as_ref()
+            .and_then(|f| f.model())
+        else {
+            return;
+        };
+        let items: Vec<ContactObject> = (0..sorted.n_items())
+            .filter_map(|i| sorted.item(i).and_downcast::<ContactObject>())
+            .collect();
+        if !items.is_empty() {
+            self.export_dialog(items);
+        }
+    }
+
+    /// Exports every contact to `file` without dialogs (for the smoke test).
+    pub fn export_all_to(&self, file: &gio::File, version: contacts_core::Version) {
+        let contacts: Vec<Contact> = {
+            let contacts = self.contacts();
+            (0..contacts.n_items())
+                .filter_map(|i| contacts.item(i).and_downcast::<ContactObject>())
+                .map(|c| c.contact())
+                .collect()
+        };
+        self.write_export(file, &contacts, version);
+    }
+
+    /// Asks for the format, then for the file, then writes it.
+    fn export_dialog(&self, items: Vec<ContactObject>) {
+        if self.is_editing() {
+            return;
+        }
+        let imp = self.imp();
+        let dialog = adw::AlertDialog::new(Some(&transfer::export_heading(items.len())), None);
+        let formats: Vec<String> = transfer::EXPORT_FORMATS
+            .iter()
+            .map(|v| transfer::format_label(*v))
+            .collect();
+        let formats: Vec<&str> = formats.iter().map(String::as_str).collect();
+        let format_row = adw::ComboRow::new();
+        format_row.set_title(&gettext("Format"));
+        format_row.set_model(Some(&gtk::StringList::new(&formats)));
+        format_row.set_selected(imp.export_format.get());
+        let list = gtk::ListBox::new();
+        list.set_selection_mode(gtk::SelectionMode::None);
+        list.add_css_class("boxed-list");
+        list.append(&format_row);
+        dialog.set_extra_child(Some(&list));
+        dialog.add_responses(&[
+            ("cancel", &gettext("Cancel")),
+            ("export", &gettext("Export…")),
+        ]);
+        dialog.set_response_appearance("export", adw::ResponseAppearance::Suggested);
+        dialog.set_default_response(Some("export"));
+        dialog.set_close_response("cancel");
+        dialog.connect_response(
+            None,
+            glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                #[weak]
+                format_row,
+                move |_, response| {
+                    if response != "export" {
+                        return;
+                    }
+                    let index = format_row.selected();
+                    window.imp().export_format.set(index);
+                    let version = transfer::EXPORT_FORMATS
+                        .get(index as usize)
+                        .copied()
+                        .unwrap_or(contacts_core::Version::V3);
+                    window.choose_export_file(&items, version);
+                }
+            ),
+        );
+        dialog.present(Some(self));
+    }
+
+    fn choose_export_file(&self, items: &[ContactObject], version: contacts_core::Version) {
+        let names: Vec<String> = items.iter().map(ContactObject::display_name).collect();
+        let contacts: Vec<Contact> = items.iter().map(ContactObject::contact).collect();
+        let dialog = gtk::FileDialog::builder()
+            .title(gettext("Export Contacts"))
+            .accept_label(gettext("Export"))
+            .modal(true)
+            .initial_name(transfer::export_file_name(&names))
+            .build();
+        dialog.save(
+            Some(self),
+            gio::Cancellable::NONE,
+            glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |result| match result {
+                    Ok(file) => window.write_export(&file, &contacts, version),
+                    Err(err) => {
+                        if !err.matches(gtk::DialogError::Dismissed) {
+                            tracing::warn!("file dialog failed: {err}");
+                        }
+                    }
+                }
+            ),
+        );
+    }
+
+    /// Writes `contacts` to `file` and reports the result as a toast.
+    pub fn write_export(
+        &self,
+        file: &gio::File,
+        contacts: &[Contact],
+        version: contacts_core::Version,
+    ) {
+        let text = contacts_core::export_contacts(contacts, version);
+        let result = file.replace_contents(
+            text.as_bytes(),
+            None,
+            false,
+            gio::FileCreateFlags::PRIVATE | gio::FileCreateFlags::REPLACE_DESTINATION,
+            gio::Cancellable::NONE,
+        );
+        match result {
+            Ok(_) => {
+                let n = u32::try_from(contacts.len()).unwrap_or(u32::MAX);
+                tracing::info!("exported {} contacts to {}", contacts.len(), file.uri());
+                // Translators: {} is a number of contacts.
+                self.toast(
+                    &ngettext("{} contact exported", "{} contacts exported", n)
+                        .replace("{}", &contacts.len().to_string()),
+                );
+            }
+            Err(err) => {
+                tracing::error!("cannot export to {}: {err}", file.uri());
+                self.toast(&gettext("The contacts could not be exported"));
+            }
+        }
+    }
+
+    /// "Make This My Card".
+    pub fn make_selected_my_card(&self) {
+        let Some(uid) = self.selected_uid() else {
+            return;
+        };
+        let mut config = self.imp().config.borrow().clone();
+        config.me_uid = Some(uid);
+        self.apply_config(config);
+    }
+
+    /// "Go to My Card".
+    pub fn go_to_my_card(&self) {
+        let me = self.imp().config.borrow().me_uid.clone();
+        if !me.is_some_and(|uid| self.show_contact(&uid)) {
+            self.toast(&gettext("Contact not found"));
+        }
+    }
+
+    /// The current settings.
+    pub fn config(&self) -> Config {
+        self.imp().config.borrow().clone()
+    }
+
+    /// Saves `config` to `config.toml` and applies it to the window.
+    pub fn apply_config(&self, config: Config) {
+        let imp = self.imp();
+        if let Some(path) = imp.paths.borrow().as_ref().map(|p| p.config_file.clone()) {
+            if let Err(err) = config.save(&path) {
+                tracing::error!("cannot save settings: {err}");
+                self.toast(&gettext("The settings could not be saved"));
+            }
+        }
+        imp.config.replace(config);
+        self.refresh_items();
+    }
+
+    /// Opens the Preferences dialog.
+    pub fn show_preferences(&self) {
+        if self.is_editing() {
+            return;
+        }
+        let dialog = prefs::dialog(
+            &self.imp().config.borrow(),
+            glib::clone!(
+                #[weak(rename_to = window)]
+                self,
+                move |config| {
+                    // Keep a My Card set elsewhere meanwhile.
+                    let me = window.imp().config.borrow().me_uid.clone();
+                    window.apply_config(Config {
+                        me_uid: me,
+                        ..config
+                    });
+                }
+            ),
+        );
+        dialog.present(Some(self));
+    }
+
+    /// Opens the About dialog.
+    pub fn show_about(&self) {
+        let dialog = adw::AboutDialog::builder()
+            .application_name(gettext("Contacts"))
+            .application_icon(crate::APP_ID)
+            .version(env!("CARGO_PKG_VERSION"))
+            .developer_name("Juergen74")
+            .developers(["Juergen74", "Claude"])
+            .comments(gettext(
+                "Your address book, modelled on Apple Contacts. It also tells the FritzMonitor call monitor who is calling.",
+            ))
+            .website("https://github.com/Juergen74/Contacts")
+            .issue_url("https://github.com/Juergen74/Contacts/issues")
+            .translator_credits(gettext("translator-credits"))
+            .build();
+        dialog.present(Some(self));
+    }
+
+    /// Shows a toast (for the smoke test and messages from the command line).
+    pub fn show_toast(&self, text: &str) {
+        self.toast(text);
     }
 
     /// Changes the draft in edit mode (for the smoke test).
@@ -1019,9 +1676,10 @@ fn update_list_store(store: &gio::ListStore, loaded: Vec<Contact>, config: &Conf
     changed
 }
 
-fn row_factory() -> gtk::SignalListItemFactory {
+fn row_factory(window: &ContactsWindow) -> gtk::SignalListItemFactory {
     let factory = gtk::SignalListItemFactory::new();
-    factory.connect_setup(|_, item| {
+    let window = window.downgrade();
+    factory.connect_setup(move |_, item| {
         let Some(item) = item.downcast_ref::<gtk::ListItem>() else {
             return;
         };
@@ -1045,6 +1703,21 @@ fn row_factory() -> gtk::SignalListItemFactory {
         contact
             .chain_property::<ContactObject>("is-me")
             .bind(&me, "visible", gtk::Widget::NONE);
+
+        // Dragging a row gives a .vcf file (the whole selection if the row is in it).
+        let weak_item = item.downgrade();
+        let window = window.clone();
+        dnd::add_drag_source(&row, move || {
+            let uid = weak_item
+                .upgrade()
+                .and_then(|i| i.item())
+                .and_downcast::<ContactObject>()
+                .map(|c| c.uid());
+            match (window.upgrade(), uid) {
+                (Some(window), Some(uid)) => window.drag_contacts(&uid),
+                _ => (Vec::new(), Vec::new()),
+            }
+        });
         item.set_child(Some(&row));
     });
     factory
