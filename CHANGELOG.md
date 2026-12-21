@@ -2,6 +2,14 @@
 
 All notable changes to Contacts. Versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+- Birthdays in Calendar: Preferences can show the birthdays and anniversaries of
+  your contacts in Linux Mint's Calendar (and the panel clock). `contactsd` serves
+  them as a read-only CalDAV calendar on `127.0.0.1`, protected by a password, and
+  asks Calendar to refresh after every change. See
+  [docs/BIRTHDAY_CALENDAR.md](docs/BIRTHDAY_CALENDAR.md).
+
 ## 1.0.0 (21 December 2026)
 
 The first stable release. (0.1.0 was a test build and was never published.)

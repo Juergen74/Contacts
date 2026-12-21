@@ -15,6 +15,11 @@ emits \fBContactsChanged\fR when it changes.
 .PP
 D-Bus starts the service on its first use. To start it at login instead, run
 .B systemctl \-\-user enable \-\-now contactsd
+.PP
+When \fB[birthday_calendar]\fR is switched on in \fIconfig.toml\fR (Preferences,
+"Show Birthdays in Calendar"), it also serves the birthdays and anniversaries as a
+read-only CalDAV calendar on \fBhttp://127.0.0.1:52640/\fR, protected by a password,
+for calendar apps such as Linux Mint's Calendar. It listens on 127.0.0.1 only.
 .SH OPTIONS
 .TP
 .BI \-\-store " DIR"

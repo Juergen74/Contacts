@@ -4,6 +4,8 @@ For installing and using Contacts, start with the [README](../README.md).
 
 ## Reference
 
+- [BIRTHDAY_CALENDAR.md](BIRTHDAY_CALENDAR.md): birthdays in Linux Mint's Calendar,
+  how to set it up and how the local CalDAV calendar works.
 - [DBUS_API.md](DBUS_API.md): the `contactsd` D-Bus API, the phone number matching
   rules and a guide for clients such as FritzMonitor.
 - Man pages: [contacts(1)](../packaging/man/contacts.1),

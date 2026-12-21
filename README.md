@@ -23,6 +23,9 @@ Apple Contacts, written in Rust with GTK 4 and libadwaita. The window is in Germ
   contacts onto it, right-click to rename, export or delete it.
 - **Delete with Undo.** Delete one contact or a whole selection; the toast offers
   "Undo".
+- **Birthdays in Calendar.** Shows birthdays and anniversaries in Linux Mint's
+  Calendar and the panel clock, like Apple does; switch it on in Preferences
+  ([how it works](docs/BIRTHDAY_CALENDAR.md)). It stays on your computer.
 - **For the terminal and other programs:** `contacts-cli`, and `contactsd`, a D-Bus
   service that tells call monitors such as FritzMonitor who is calling.
 

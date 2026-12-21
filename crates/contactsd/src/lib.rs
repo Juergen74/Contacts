@@ -11,7 +11,15 @@
 //!   `config.toml` changes, and re-attaches itself when the store folder (or the
 //!   config folder) is deleted and created again.
 //! - [`claim_name`] requests [`BUS_NAME`].
+//! - When `[birthday_calendar]` is on in `config.toml`, [`caldav`] serves the
+//!   birthdays as a read-only CalDAV calendar on `127.0.0.1` (see
+//!   `docs/BIRTHDAY_CALENDAR.md`), and Clockenstein is asked to refresh it
+//!   after every change.
 #![forbid(unsafe_code)]
+
+pub mod birthdays;
+pub mod caldav;
+pub mod i18n;
 
 use std::collections::HashMap;
 use std::fs;
@@ -23,7 +31,7 @@ use std::time::Duration;
 
 use anyhow::Context as _;
 use contacts_core::{
-    file_stem_for, sort_key, Config, Contact, LoadError, PhoneIndex, Query, Store,
+    file_stem_for, sort_key, BirthdayCalendar, Config, Contact, LoadError, PhoneIndex, Query, Store,
 };
 use notify_debouncer_full::notify::RecursiveMode;
 use notify_debouncer_full::{new_debouncer, DebounceEventResult};
@@ -306,6 +314,40 @@ pub struct Daemon {
     conn: Connection,
     store: Arc<Mutex<Store>>,
     settings: Settings,
+    calendar: Arc<BirthdayServer>,
+}
+
+/// Clockenstein's calendar service (Linux Mint 27), asked to refresh the
+/// birthday calendar after a change.
+const CLOCKENSTEIN_NAME: &str = "org.x.clockenstein.Calendar.Service";
+const CLOCKENSTEIN_PATH: &str = "/org/x/clockenstein/Calendar/Service";
+
+/// The birthday calendar: what it serves and the running server, if any.
+#[derive(Default)]
+struct BirthdayServer {
+    feed: caldav::SharedFeed,
+    /// The running server: its settings and task.
+    running: Mutex<Option<(BirthdayCalendar, tokio::task::AbortHandle)>>,
+}
+
+impl Drop for BirthdayServer {
+    fn drop(&mut self) {
+        if let Some((_, task)) = self.running.get_mut().ok().and_then(Option::take) {
+            task.abort();
+        }
+    }
+}
+
+/// The event titles, translated with the app's gettext domain.
+fn birthday_events(config: &Config, contacts: &[Contact]) -> Vec<birthdays::Event> {
+    birthdays::events(
+        contacts,
+        config,
+        // Translators: the title of a birthday in the calendar; {name} is the contact.
+        |name| i18n::tr("{name}'s Birthday").replace("{name}", name),
+        // Translators: the title of an anniversary in the calendar; {name} is the contact.
+        |name| i18n::tr("{name}'s Anniversary").replace("{name}", name),
+    )
 }
 
 /// Exports the lookup object on `conn` after loading the store. Does not claim
@@ -332,11 +374,22 @@ pub async fn serve(conn: &Connection, settings: Settings) -> anyhow::Result<Daem
         .at(OBJECT_PATH, lookup)
         .await
         .context("exporting the lookup object")?;
-    Ok(Daemon {
+    let daemon = Daemon {
         conn: conn.clone(),
         store: Arc::new(Mutex::new(store)),
         settings,
-    })
+        calendar: Arc::default(),
+    };
+    let (config, contacts) = {
+        let lookup = daemon.iface().await?;
+        let lookup = lookup.get().await;
+        (
+            lookup.snapshot.config.clone(),
+            lookup.snapshot.contacts.clone(),
+        )
+    };
+    daemon.update_calendar(&config, &contacts).await;
+    Ok(daemon)
 }
 
 impl Daemon {
@@ -375,6 +428,8 @@ impl Daemon {
         })
         .await
         .context("reload task failed")?;
+        self.update_calendar(&snapshot.config, &snapshot.contacts)
+            .await;
         let generation = {
             let mut lookup = iface.get_mut().await;
             if lookup.snapshot.same_as(&snapshot) {
@@ -395,6 +450,96 @@ impl Daemon {
         Lookup::contacts_changed(emitter, generation).await?;
         iface.get().await.generation_changed(emitter).await?;
         Ok(true)
+    }
+
+    /// The address of the running birthday calendar, if it runs.
+    pub fn calendar_address(&self) -> Option<std::net::SocketAddr> {
+        let running = self
+            .calendar
+            .running
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        running
+            .as_ref()
+            .map(|(c, _)| std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, c.port)))
+    }
+
+    /// Brings the birthday calendar in line with the config and contacts: starts
+    /// or stops the server and updates what it serves. After a change of the
+    /// events, asks Clockenstein (if it runs) to fetch them again.
+    async fn update_calendar(&self, config: &Config, contacts: &[Contact]) {
+        let wanted = &config.birthday_calendar;
+        let feed = if wanted.active() {
+            caldav::Feed {
+                // Translators: the name of the birthday calendar in the calendar app.
+                name: i18n::tr("Contacts Birthdays"),
+                password: wanted.password.clone(),
+                events: birthday_events(config, contacts),
+            }
+        } else {
+            caldav::Feed::default()
+        };
+        let events_changed = {
+            let mut current = self
+                .calendar
+                .feed
+                .write()
+                .unwrap_or_else(|e| e.into_inner());
+            let changed = current.events != feed.events || current.name != feed.name;
+            *current = feed;
+            changed
+        };
+        let restart = {
+            let running = self
+                .calendar
+                .running
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            match running.as_ref() {
+                Some((settings, _)) => !wanted.active() || settings.port != wanted.port,
+                None => wanted.active(),
+            }
+        };
+        if restart {
+            if let Some((_, task)) = self
+                .calendar
+                .running
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take()
+            {
+                task.abort();
+                info!("birthday calendar stopped");
+            }
+            if wanted.active() {
+                match caldav::bind(wanted.port).await {
+                    Ok(listener) => {
+                        let task =
+                            tokio::spawn(caldav::run(listener, Arc::clone(&self.calendar.feed)));
+                        info!("birthday calendar at {}", wanted.url());
+                        *self
+                            .calendar
+                            .running
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner()) =
+                            Some((wanted.clone(), task.abort_handle()));
+                    }
+                    Err(e) => warn!(
+                        "cannot serve the birthday calendar on 127.0.0.1:{}: {e}",
+                        wanted.port
+                    ),
+                }
+            }
+        }
+        if wanted.active() && (events_changed || restart) {
+            let conn = self.conn.clone();
+            let account = clockenstein_account_id(&wanted.url(), BirthdayCalendar::USER);
+            tokio::spawn(async move {
+                if let Err(e) = refresh_clockenstein(&conn, &account).await {
+                    debug!("asking Clockenstein to refresh: {e}");
+                }
+            });
+        }
     }
 
     /// Watches the store folder and `config.toml` and reloads (debounced) when a
@@ -464,6 +609,34 @@ impl Daemon {
             task,
         })
     }
+}
+
+/// The account ID Clockenstein gives a CalDAV account: the first 20 hex digits
+/// of SHA-256 over the server URL, a NUL byte and the user name.
+fn clockenstein_account_id(url: &str, user: &str) -> String {
+    use sha2::Digest as _;
+    let digest = sha2::Sha256::digest(format!("{url}\0{user}").as_bytes());
+    digest.iter().take(10).map(|b| format!("{b:02x}")).collect()
+}
+
+/// Asks Clockenstein's calendar service to fetch the birthday account again, if
+/// it runs (it is never started for this).
+async fn refresh_clockenstein(conn: &Connection, account: &str) -> anyhow::Result<()> {
+    let dbus = zbus::fdo::DBusProxy::new(conn).await?;
+    let name = zbus::names::BusName::try_from(CLOCKENSTEIN_NAME)?;
+    if !dbus.name_has_owner(name.clone()).await? {
+        return Ok(());
+    }
+    conn.call_method(
+        Some(name),
+        CLOCKENSTEIN_PATH,
+        Some(CLOCKENSTEIN_NAME),
+        "RefreshAccount",
+        &("caldav", account),
+    )
+    .await?;
+    debug!("asked Clockenstein to refresh the birthday calendar");
+    Ok(())
 }
 
 /// What a batch of file events asks the watcher to do.

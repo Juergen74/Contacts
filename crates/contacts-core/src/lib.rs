@@ -24,7 +24,10 @@ mod search;
 mod sort;
 mod store;
 
-pub use config::{Config, ConfigError, DisplayOrder, MapProvider, Paths, SortOrder, STORE_ENV};
+pub use config::{
+    BirthdayCalendar, Config, ConfigError, DisplayOrder, MapProvider, Paths, SortOrder,
+    DEFAULT_BIRTHDAY_PORT, STORE_ENV,
+};
 pub use draft::{
     days_in_month, label_choices, next_label, phone_warning, ContactDraft, DraftError, FieldKind,
 };
