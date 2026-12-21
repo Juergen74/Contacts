@@ -24,6 +24,8 @@ pub enum RowButtonKind {
     Mail,
     /// Show the address on the map chosen in Preferences.
     Map,
+    /// Open a homepage or other URL in the browser.
+    Web,
 }
 
 /// A button next to a row's value that opens a URI.
@@ -50,8 +52,8 @@ pub struct CardRow {
     pub value: String,
     /// What a click on the row does.
     pub action: RowAction,
-    /// The button next to the value: Call for phones, Mail for emails, Show on Map
-    /// for addresses.
+    /// The button next to the value: Call for phones, Mail for emails, Open in
+    /// Browser for URLs, Show on Map for addresses.
     pub button: Option<RowButton>,
     /// Text the copy button puts on the clipboard.
     pub copy_text: String,
@@ -228,7 +230,9 @@ pub fn build_card(contact: &Contact, config: &Config) -> Card {
                 label: label_text(&p.label),
                 value: p.value.trim().to_owned(),
                 action: RowAction::Open(tel_uri(&p.value)),
-                button: Some(RowButton::new(RowButtonKind::Call, tel_uri(&p.value))),
+                // Like Apple: no call button for fax numbers.
+                button: (!matches!(p.label, Label::HomeFax | Label::WorkFax))
+                    .then(|| RowButton::new(RowButtonKind::Call, tel_uri(&p.value))),
                 copy_text: p.value.trim().to_owned(),
             })
             .collect(),
@@ -258,7 +262,7 @@ pub fn build_card(contact: &Contact, config: &Config) -> Card {
                 label: label_text(&u.label),
                 value: u.value.trim().to_owned(),
                 action: RowAction::Open(web_uri(&u.value)),
-                button: None,
+                button: Some(RowButton::new(RowButtonKind::Web, web_uri(&u.value))),
                 copy_text: u.value.trim().to_owned(),
             })
             .collect(),
@@ -499,13 +503,25 @@ mod tests {
                 uri: "mailto:j@example.org".into()
             })
         );
-        // URLs, dates, note and categories get no extra button.
+        // Dates, note and categories get no extra button.
         for section in &card.sections[4..] {
             assert!(section.rows.iter().all(|r| r.button.is_none()));
         }
-        assert_eq!(card.sections[2].rows[0].button, None);
+        assert_eq!(
+            card.sections[2].rows[0].button,
+            Some(RowButton {
+                kind: RowButtonKind::Web,
+                uri: "https://beispiel.example".into()
+            })
+        );
         // The preferred phone wins for the Call button.
         assert_eq!(card.call_uri.as_deref(), Some("tel:0305550100"));
+        let mut fax = sample();
+        fax.phones[0].label = Label::WorkFax;
+        assert_eq!(
+            build_card(&fax, &Config::default()).sections[0].rows[0].button,
+            None
+        );
         assert_eq!(card.mail_uri.as_deref(), Some("mailto:j@example.org"));
         let url = &card.sections[2].rows[0];
         assert_eq!(url.label, "homepage");

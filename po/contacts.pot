@@ -87,69 +87,69 @@ msgstr ""
 msgid "Quit"
 msgstr ""
 
-#: crates/contacts-app/src/card.rs:93
+#: crates/contacts-app/src/card.rs:95
 msgid "mobile"
 msgstr ""
 
-#: crates/contacts-app/src/card.rs:94
+#: crates/contacts-app/src/card.rs:96
 msgid "iPhone"
 msgstr ""
 
-#: crates/contacts-app/src/card.rs:95
+#: crates/contacts-app/src/card.rs:97
 msgid "home"
 msgstr ""
 
-#: crates/contacts-app/src/card.rs:96
+#: crates/contacts-app/src/card.rs:98
 msgid "work"
 msgstr ""
 
-#: crates/contacts-app/src/card.rs:97
+#: crates/contacts-app/src/card.rs:99
 msgid "main"
 msgstr ""
 
-#: crates/contacts-app/src/card.rs:98
+#: crates/contacts-app/src/card.rs:100
 msgid "home fax"
 msgstr ""
 
-#: crates/contacts-app/src/card.rs:99
+#: crates/contacts-app/src/card.rs:101
 msgid "work fax"
 msgstr ""
 
-#: crates/contacts-app/src/card.rs:100
+#: crates/contacts-app/src/card.rs:102
 msgid "pager"
 msgstr ""
 
-#: crates/contacts-app/src/card.rs:101
+#: crates/contacts-app/src/card.rs:103
 msgid "other"
 msgstr ""
 
-#: crates/contacts-app/src/card.rs:103
+#: crates/contacts-app/src/card.rs:105
 msgid "homepage"
 msgstr ""
 
-#: crates/contacts-app/src/card.rs:104
+#: crates/contacts-app/src/card.rs:106
 msgid "anniversary"
 msgstr ""
 
 #. Translators: date format with year, see GLib's g_date_time_format().
-#: crates/contacts-app/src/card.rs:175
+#: crates/contacts-app/src/card.rs:177
 msgid "%B %-e, %Y"
 msgstr ""
 
 #. Translators: date format without year (birthdays), see g_date_time_format().
-#: crates/contacts-app/src/card.rs:178
+#: crates/contacts-app/src/card.rs:180
 msgid "%B %-e"
 msgstr ""
 
-#: crates/contacts-app/src/card.rs:292 crates/contacts-app/src/edit_view.rs:770
+#: crates/contacts-app/src/card.rs:294 crates/contacts-app/src/edit_view.rs:770
 msgid "birthday"
 msgstr ""
 
-#: crates/contacts-app/src/card.rs:316
+#: crates/contacts-app/src/card.rs:318
 msgid "note"
 msgstr ""
 
-#: crates/contacts-app/src/card.rs:335
+#: crates/contacts-app/src/card.rs:337
 msgid "categories"
 msgstr ""
 
@@ -186,19 +186,23 @@ msgstr ""
 msgid "Send Email"
 msgstr ""
 
-#: crates/contacts-app/src/card_view.rs:154
+#: crates/contacts-app/src/card_view.rs:156
+msgid "Open in Browser"
+msgstr ""
+
+#: crates/contacts-app/src/card_view.rs:159
 msgid "Show on Map"
 msgstr ""
 
-#: crates/contacts-app/src/card_view.rs:169
+#: crates/contacts-app/src/card_view.rs:174
 msgid "Copy"
 msgstr ""
 
-#: crates/contacts-app/src/card_view.rs:188
+#: crates/contacts-app/src/card_view.rs:193
 msgid "No app found to open this link"
 msgstr ""
 
-#: crates/contacts-app/src/card_view.rs:197
+#: crates/contacts-app/src/card_view.rs:202
 msgid "Copied to clipboard"
 msgstr ""
 

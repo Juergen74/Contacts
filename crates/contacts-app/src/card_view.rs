@@ -151,6 +151,12 @@ fn row_widget(row: &CardRow) -> gtk::Widget {
         let (icon, tip, name) = match extra.kind {
             RowButtonKind::Call => ("call-start-symbolic", gettext("Call"), "row-call"),
             RowButtonKind::Mail => ("mail-unread-symbolic", gettext("Send Email"), "row-mail"),
+            RowButtonKind::Web => (
+                // Ships with libadwaita, so it shows in every icon theme.
+                "adw-external-link-symbolic",
+                gettext("Open in Browser"),
+                "row-web",
+            ),
             RowButtonKind::Map => ("mark-location-symbolic", gettext("Show on Map"), "row-map"),
         };
         let button = gtk::Button::from_icon_name(icon);

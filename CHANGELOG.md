@@ -27,7 +27,8 @@ Delete several contacts (M10):
 Contact card:
 
 - A call button next to every phone number and a mail button next to every email
-  address, like "Show on Map" next to addresses.
+  address and an "Open in Browser" button next to every homepage, like "Show on
+  Map" next to addresses. Fax numbers get no call button.
 
 - **Contacts window** (GTK 4, libadwaita): list with sections and search, Apple-style
   contact card, editing with custom labels, photos and birthdays without year, new and
