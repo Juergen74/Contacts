@@ -33,6 +33,7 @@ pub use photo::{normalize_photo, PhotoError, MAX_PHOTO_SIZE};
 pub use search::{fold, matches, Query};
 pub use sort::{section_letter, sort_key};
 pub use store::{
-    export_contacts, file_stem_for, new_uid, ImportReport, LoadError, OnConflict, Store, StoreError,
+    export_contacts, file_stem_for, new_uid, ImportReport, LoadError, OnConflict, Store,
+    StoreError, Trashed, TRASH_DIR,
 };
 pub use vcard_lite::Version;

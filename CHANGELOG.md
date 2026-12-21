@@ -16,6 +16,14 @@ Since the first review (M9):
 - Phone numbers like `+43 (0)1 234` now match calls from `0043 1 234` (the "(0)" is
   dropped after any country code, not only after your own).
 
+Delete several contacts (M10):
+
+- "Delete…" next to "Export…" when several contacts are selected; the Delete key
+  asks "Delete N contacts?" for the whole selection.
+- Every delete can be undone from the toast ("Undo"). Deleted contacts wait in a
+  hidden `.trash/` folder in the contacts folder and go to the desktop trash at the
+  next start.
+
 - **Contacts window** (GTK 4, libadwaita): list with sections and search, Apple-style
   contact card, editing with custom labels, photos and birthdays without year, new and
   delete (to the trash), My Card, multi-selection, drag and drop, keyboard shortcuts,
