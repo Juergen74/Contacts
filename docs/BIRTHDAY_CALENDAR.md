@@ -61,6 +61,10 @@ password = "…"        # set by Preferences
 `contactsd` notices changes to the file, so a new port or password applies at once.
 If you change the port, change the server URL in Calendar too.
 
+The same server can also offer your contacts to Thunderbird as an address book
+(`[address_book]`, see [THUNDERBIRD.md](THUNDERBIRD.md)); it then uses this port and
+password too.
+
 Paths on the server: `/` is the principal and calendar home, `/birthdays/` the
 calendar and `/birthdays/<uid>.ics` one event. A `calendar-query` with a time range
 returns the single days in that range, because Calendar stores events as they come

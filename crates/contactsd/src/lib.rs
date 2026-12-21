@@ -15,10 +15,14 @@
 //!   birthdays as a read-only CalDAV calendar on `127.0.0.1` (see
 //!   `docs/BIRTHDAY_CALENDAR.md`), and Clockenstein is asked to refresh it
 //!   after every change.
+//! - When `[address_book]` is on, the same server offers the contacts as
+//!   read-only CardDAV address books for Thunderbird ([`carddav`], see
+//!   `docs/THUNDERBIRD.md`).
 #![forbid(unsafe_code)]
 
 pub mod birthdays;
 pub mod caldav;
+pub mod carddav;
 pub mod i18n;
 
 use std::collections::HashMap;
@@ -31,7 +35,8 @@ use std::time::Duration;
 
 use anyhow::Context as _;
 use contacts_core::{
-    file_stem_for, sort_key, BirthdayCalendar, Config, Contact, LoadError, PhoneIndex, Query, Store,
+    file_stem_for, sort_key, BirthdayCalendar, Config, Contact, Group, LoadError, PhoneIndex,
+    Query, Store,
 };
 use notify_debouncer_full::notify::RecursiveMode;
 use notify_debouncer_full::{new_debouncer, DebounceEventResult};
@@ -86,6 +91,8 @@ pub struct Settings {
 struct Snapshot {
     config: Config,
     contacts: Vec<Contact>,
+    /// The lists, only for the address books (not part of [`Snapshot::same_as`]).
+    groups: Vec<Group>,
     by_uid: HashMap<String, usize>,
     index: PhoneIndex,
     all_numbers: HashMap<String, Vec<String>>,
@@ -103,6 +110,7 @@ impl Snapshot {
         Snapshot {
             config,
             contacts,
+            groups: Vec::new(),
             by_uid,
             index,
             all_numbers,
@@ -301,11 +309,13 @@ fn load_snapshot(store: &mut Store, config_file: Option<&Path>, fallback: &Confi
             fallback.clone()
         }
     };
-    let (contacts, errors) = store.load_all();
-    for LoadError { path, message } in &errors {
+    let loaded = store.load();
+    for LoadError { path, message } in &loaded.errors {
         warn!("skipping {}: {message}", path.display());
     }
-    Snapshot::build(config, contacts)
+    let mut snapshot = Snapshot::build(config, loaded.contacts);
+    snapshot.groups = loaded.groups;
+    snapshot
 }
 
 /// Handle to a running service.
@@ -322,12 +332,27 @@ pub struct Daemon {
 const CLOCKENSTEIN_NAME: &str = "org.x.clockenstein.Calendar.Service";
 const CLOCKENSTEIN_PATH: &str = "/org/x/clockenstein/Calendar/Service";
 
-/// The birthday calendar: what it serves and the running server, if any.
-#[derive(Default)]
+/// The local server (birthday calendar and address books): what it serves and
+/// the running server, if any.
 struct BirthdayServer {
     feed: caldav::SharedFeed,
+    /// When the daemon started (Unix seconds): the epoch of the address books'
+    /// sync tokens.
+    epoch: u64,
     /// The running server: its settings and task.
     running: Mutex<Option<(BirthdayCalendar, tokio::task::AbortHandle)>>,
+}
+
+impl Default for BirthdayServer {
+    fn default() -> Self {
+        BirthdayServer {
+            feed: caldav::SharedFeed::default(),
+            epoch: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs()),
+            running: Mutex::default(),
+        }
+    }
 }
 
 impl Drop for BirthdayServer {
@@ -347,6 +372,18 @@ fn birthday_events(config: &Config, contacts: &[Contact]) -> Vec<birthdays::Even
         |name| i18n::tr("{name}'s Birthday").replace("{name}", name),
         // Translators: the title of an anniversary in the calendar; {name} is the contact.
         |name| i18n::tr("{name}'s Anniversary").replace("{name}", name),
+    )
+}
+
+/// The address books, named with the app's gettext domain.
+fn address_book_contents(contacts: &[Contact], groups: &[Group]) -> Vec<carddav::BookContent> {
+    carddav::contents(
+        contacts,
+        groups,
+        // Translators: the name of the address book in Thunderbird.
+        &i18n::tr("Contacts"),
+        // Translators: the name of a list's address book in Thunderbird; {list} is the list.
+        |list| i18n::tr("Contacts: {list}").replace("{list}", list),
     )
 }
 
@@ -380,15 +417,16 @@ pub async fn serve(conn: &Connection, settings: Settings) -> anyhow::Result<Daem
         settings,
         calendar: Arc::default(),
     };
-    let (config, contacts) = {
+    let (config, contacts, groups) = {
         let lookup = daemon.iface().await?;
         let lookup = lookup.get().await;
         (
             lookup.snapshot.config.clone(),
             lookup.snapshot.contacts.clone(),
+            lookup.snapshot.groups.clone(),
         )
     };
-    daemon.update_calendar(&config, &contacts).await;
+    daemon.update_calendar(&config, &contacts, &groups).await;
     Ok(daemon)
 }
 
@@ -428,7 +466,7 @@ impl Daemon {
         })
         .await
         .context("reload task failed")?;
-        self.update_calendar(&snapshot.config, &snapshot.contacts)
+        self.update_calendar(&snapshot.config, &snapshot.contacts, &snapshot.groups)
             .await;
         let generation = {
             let mut lookup = iface.get_mut().await;
@@ -464,20 +502,34 @@ impl Daemon {
             .map(|(c, _)| std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, c.port)))
     }
 
-    /// Brings the birthday calendar in line with the config and contacts: starts
-    /// or stops the server and updates what it serves. After a change of the
-    /// events, asks Clockenstein (if it runs) to fetch them again.
-    async fn update_calendar(&self, config: &Config, contacts: &[Contact]) {
+    /// Brings the local server in line with the config and contacts: starts or
+    /// stops it and updates the birthday calendar and the address books it
+    /// serves. After a change of the events, asks Clockenstein (if it runs) to
+    /// fetch them again.
+    async fn update_calendar(&self, config: &Config, contacts: &[Contact], groups: &[Group]) {
         let wanted = &config.birthday_calendar;
-        let feed = if wanted.active() {
+        let active = config.local_server_active();
+        let calendar_on = wanted.active();
+        let mut feed = if active {
             caldav::Feed {
                 // Translators: the name of the birthday calendar in the calendar app.
                 name: i18n::tr("Contacts Birthdays"),
                 password: wanted.password.clone(),
-                events: birthday_events(config, contacts),
+                calendar: calendar_on,
+                events: if calendar_on {
+                    birthday_events(config, contacts)
+                } else {
+                    Vec::new()
+                },
+                books: Vec::new(),
             }
         } else {
             caldav::Feed::default()
+        };
+        let book_contents = if config.address_book_active() {
+            address_book_contents(contacts, groups)
+        } else {
+            Vec::new()
         };
         let events_changed = {
             let mut current = self
@@ -485,7 +537,10 @@ impl Daemon {
                 .feed
                 .write()
                 .unwrap_or_else(|e| e.into_inner());
-            let changed = current.events != feed.events || current.name != feed.name;
+            feed.books = carddav::books(book_contents, &current.books, self.calendar.epoch);
+            let changed = current.events != feed.events
+                || current.name != feed.name
+                || current.calendar != feed.calendar;
             *current = feed;
             changed
         };
@@ -496,8 +551,8 @@ impl Daemon {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
             match running.as_ref() {
-                Some((settings, _)) => !wanted.active() || settings.port != wanted.port,
-                None => wanted.active(),
+                Some((settings, _)) => !active || settings.port != wanted.port,
+                None => active,
             }
         };
         if restart {
@@ -509,14 +564,23 @@ impl Daemon {
                 .take()
             {
                 task.abort();
-                info!("birthday calendar stopped");
+                info!("local CalDAV/CardDAV server stopped");
             }
-            if wanted.active() {
+            if active {
                 match caldav::bind(wanted.port).await {
                     Ok(listener) => {
                         let task =
                             tokio::spawn(caldav::run(listener, Arc::clone(&self.calendar.feed)));
-                        info!("birthday calendar at {}", wanted.url());
+                        info!(
+                            "local server at {} (birthday calendar {}, address book {})",
+                            wanted.url(),
+                            if calendar_on { "on" } else { "off" },
+                            if config.address_book_active() {
+                                "on"
+                            } else {
+                                "off"
+                            }
+                        );
                         *self
                             .calendar
                             .running
@@ -531,7 +595,7 @@ impl Daemon {
                 }
             }
         }
-        if wanted.active() && (events_changed || restart) {
+        if calendar_on && (events_changed || restart) {
             let conn = self.conn.clone();
             let account = clockenstein_account_id(&wanted.url(), BirthdayCalendar::USER);
             tokio::spawn(async move {

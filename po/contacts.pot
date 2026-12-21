@@ -17,10 +17,11 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
 
+#. Translators: the name of the address book in Thunderbird.
 #: crates/contacts-app/data/gtk/help-overlay.ui:12
 #: crates/contacts-app/src/transfer.rs:226
 #: crates/contacts-app/src/ui/window.blp:6
-#: crates/contacts-app/src/window.rs:2146
+#: crates/contacts-app/src/window.rs:2146 crates/contactsd/src/lib.rs:384
 msgid "Contacts"
 msgstr ""
 
@@ -70,7 +71,7 @@ msgid "Show or hide the lists sidebar"
 msgstr ""
 
 #: crates/contacts-app/data/gtk/help-overlay.ui:79
-#: crates/contacts-app/src/prefs.rs:68
+#: crates/contacts-app/src/prefs.rs:69
 #: crates/contacts-app/src/ui/window.blp:407
 msgid "Preferences"
 msgstr ""
@@ -195,7 +196,7 @@ msgid "Show on Map"
 msgstr ""
 
 #: crates/contacts-app/src/card_view.rs:175
-#: crates/contacts-app/src/prefs.rs:284
+#: crates/contacts-app/src/prefs.rs:355
 msgid "Copy"
 msgstr ""
 
@@ -255,11 +256,11 @@ msgstr ""
 msgid "This image cannot be used as a photo"
 msgstr ""
 
-#: crates/contacts-app/src/edit_view.rs:416 crates/contacts-app/src/prefs.rs:77
+#: crates/contacts-app/src/edit_view.rs:416 crates/contacts-app/src/prefs.rs:78
 msgid "First Name"
 msgstr ""
 
-#: crates/contacts-app/src/edit_view.rs:424 crates/contacts-app/src/prefs.rs:76
+#: crates/contacts-app/src/edit_view.rs:424 crates/contacts-app/src/prefs.rs:77
 msgid "Last Name"
 msgstr ""
 
@@ -388,7 +389,7 @@ msgid "Region"
 msgstr ""
 
 #: crates/contacts-app/src/edit_view.rs:729
-#: crates/contacts-app/src/prefs.rs:102
+#: crates/contacts-app/src/prefs.rs:103
 msgid "Country"
 msgstr ""
 
@@ -593,128 +594,153 @@ msgstr ""
 msgid "Contact not found"
 msgstr ""
 
-#: crates/contacts-app/src/prefs.rs:18
+#: crates/contacts-app/src/prefs.rs:19
 msgid "Germany"
 msgstr ""
 
-#: crates/contacts-app/src/prefs.rs:19
+#: crates/contacts-app/src/prefs.rs:20
 msgid "Austria"
 msgstr ""
 
-#: crates/contacts-app/src/prefs.rs:20
+#: crates/contacts-app/src/prefs.rs:21
 msgid "Switzerland"
 msgstr ""
 
-#: crates/contacts-app/src/prefs.rs:21
+#: crates/contacts-app/src/prefs.rs:22
 msgid "Netherlands"
 msgstr ""
 
-#: crates/contacts-app/src/prefs.rs:22
+#: crates/contacts-app/src/prefs.rs:23
 msgid "Belgium"
 msgstr ""
 
-#: crates/contacts-app/src/prefs.rs:23
+#: crates/contacts-app/src/prefs.rs:24
 msgid "Luxembourg"
 msgstr ""
 
-#: crates/contacts-app/src/prefs.rs:24
+#: crates/contacts-app/src/prefs.rs:25
 msgid "France"
 msgstr ""
 
-#: crates/contacts-app/src/prefs.rs:25
+#: crates/contacts-app/src/prefs.rs:26
 msgid "Denmark"
 msgstr ""
 
-#: crates/contacts-app/src/prefs.rs:26
+#: crates/contacts-app/src/prefs.rs:27
 msgid "Poland"
 msgstr ""
 
-#: crates/contacts-app/src/prefs.rs:27
+#: crates/contacts-app/src/prefs.rs:28
 msgid "Czechia"
 msgstr ""
 
-#: crates/contacts-app/src/prefs.rs:59
+#: crates/contacts-app/src/prefs.rs:60
 msgid "Other"
 msgstr ""
 
-#: crates/contacts-app/src/prefs.rs:72
+#: crates/contacts-app/src/prefs.rs:73
 msgid "Contact List"
 msgstr ""
 
-#: crates/contacts-app/src/prefs.rs:74
+#: crates/contacts-app/src/prefs.rs:75
 msgid "Sort By"
 msgstr ""
 
-#: crates/contacts-app/src/prefs.rs:84
+#: crates/contacts-app/src/prefs.rs:85
 msgid "Show Names As"
 msgstr ""
 
-#: crates/contacts-app/src/prefs.rs:86
+#: crates/contacts-app/src/prefs.rs:87
 msgid "First Last"
 msgstr ""
 
-#: crates/contacts-app/src/prefs.rs:87
+#: crates/contacts-app/src/prefs.rs:88
 msgid "Last First"
 msgstr ""
 
-#: crates/contacts-app/src/prefs.rs:97
+#: crates/contacts-app/src/prefs.rs:98
 msgid "Phone Numbers"
 msgstr ""
 
-#: crates/contacts-app/src/prefs.rs:99
+#: crates/contacts-app/src/prefs.rs:100
 msgid ""
 "Numbers that start with a single 0 are matched as numbers in this country."
 msgstr ""
 
-#: crates/contacts-app/src/prefs.rs:107
+#: crates/contacts-app/src/prefs.rs:108
 msgid "Country Calling Code"
 msgstr ""
 
-#: crates/contacts-app/src/prefs.rs:115
+#: crates/contacts-app/src/prefs.rs:116
 msgid "Maps"
 msgstr ""
 
-#: crates/contacts-app/src/prefs.rs:117
+#: crates/contacts-app/src/prefs.rs:118
 msgid "Open Addresses In"
 msgstr ""
 
-#: crates/contacts-app/src/prefs.rs:129
+#: crates/contacts-app/src/prefs.rs:130
 msgid "Birthdays in Calendar"
 msgstr ""
 
-#: crates/contacts-app/src/prefs.rs:131
+#: crates/contacts-app/src/prefs.rs:132
 msgid ""
 "Shows birthdays and anniversaries in Linux Mint's Calendar. The calendar "
 "stays on this computer."
 msgstr ""
 
-#: crates/contacts-app/src/prefs.rs:134
+#: crates/contacts-app/src/prefs.rs:135
 msgid "Show Birthdays in Calendar"
 msgstr ""
 
-#: crates/contacts-app/src/prefs.rs:138
+#: crates/contacts-app/src/prefs.rs:139
 msgid "Add It in Calendar Once"
 msgstr ""
 
-#: crates/contacts-app/src/prefs.rs:140
+#: crates/contacts-app/src/prefs.rs:141
 msgid ""
 "In Calendar, open Calendars, choose Add a New Calendar… and CalDAV, and copy "
 "these three values there."
 msgstr ""
 
-#: crates/contacts-app/src/prefs.rs:143
+#: crates/contacts-app/src/prefs.rs:144 crates/contacts-app/src/prefs.rs:184
 msgid "Server URL"
 msgstr ""
 
-#: crates/contacts-app/src/prefs.rs:144
+#: crates/contacts-app/src/prefs.rs:145 crates/contacts-app/src/prefs.rs:185
 msgid "Username"
 msgstr ""
 
-#: crates/contacts-app/src/prefs.rs:145
+#: crates/contacts-app/src/prefs.rs:146 crates/contacts-app/src/prefs.rs:186
 msgid "Password"
 msgstr ""
 
-#: crates/contacts-app/src/prefs.rs:293
+#: crates/contacts-app/src/prefs.rs:170
+msgid "Address Book in Thunderbird"
+msgstr ""
+
+#: crates/contacts-app/src/prefs.rs:172
+msgid ""
+"Lets Thunderbird suggest e-mail addresses from your contacts. The address "
+"book stays on this computer and is read-only in Thunderbird."
+msgstr ""
+
+#: crates/contacts-app/src/prefs.rs:175
+msgid "Share with Thunderbird"
+msgstr ""
+
+#: crates/contacts-app/src/prefs.rs:179
+msgid "Add It in Thunderbird Once"
+msgstr ""
+
+#: crates/contacts-app/src/prefs.rs:181
+msgid ""
+"In Thunderbird's Address Book, choose New Address Book, then Add CardDAV "
+"Address Book, and enter the server URL and username. Thunderbird then asks "
+"for the password."
+msgstr ""
+
+#: crates/contacts-app/src/prefs.rs:366
 msgid "Copied"
 msgstr ""
 
@@ -1105,16 +1131,21 @@ msgid "me"
 msgstr ""
 
 #. Translators: the title of a birthday in the calendar; {name} is the contact.
-#: crates/contactsd/src/lib.rs:347
+#: crates/contactsd/src/lib.rs:372
 msgid "{name}'s Birthday"
 msgstr ""
 
 #. Translators: the title of an anniversary in the calendar; {name} is the contact.
-#: crates/contactsd/src/lib.rs:349
+#: crates/contactsd/src/lib.rs:374
 msgid "{name}'s Anniversary"
 msgstr ""
 
+#. Translators: the name of a list's address book in Thunderbird; {list} is the list.
+#: crates/contactsd/src/lib.rs:386
+msgid "Contacts: {list}"
+msgstr ""
+
 #. Translators: the name of the birthday calendar in the calendar app.
-#: crates/contactsd/src/lib.rs:475
+#: crates/contactsd/src/lib.rs:516
 msgid "Contacts Birthdays"
 msgstr ""

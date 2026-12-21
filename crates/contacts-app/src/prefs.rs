@@ -1,5 +1,6 @@
 //! The Preferences dialog: sort order, display order, the default country code,
-//! the map used for addresses and the birthday calendar.
+//! the map used for addresses, the birthday calendar and the address book for
+//! Thunderbird.
 
 use adw::prelude::*;
 use contacts_core::{BirthdayCalendar, Config, DisplayOrder, MapProvider, SortOrder};
@@ -165,10 +166,53 @@ pub fn dialog(config: &Config, on_change: impl Fn(Config) + 'static) -> adw::Pre
     };
     show_details(&config.birthday_calendar);
 
+    let book_group = adw::PreferencesGroup::new();
+    book_group.set_title(&gettext("Address Book in Thunderbird"));
+    book_group.set_description(Some(&gettext(
+        "Lets Thunderbird suggest e-mail addresses from your contacts. The address book stays on this computer and is read-only in Thunderbird.",
+    )));
+    let book_row = adw::SwitchRow::new();
+    book_row.set_title(&gettext("Share with Thunderbird"));
+    book_row.set_active(config.address_book_active());
+    book_group.add(&book_row);
+    let book_help_row = adw::ActionRow::new();
+    book_help_row.set_title(&gettext("Add It in Thunderbird Once"));
+    book_help_row.set_subtitle(&gettext(
+        "In Thunderbird's Address Book, choose New Address Book, then Add CardDAV Address Book, and enter the server URL and username. Thunderbird then asks for the password.",
+    ));
+    book_help_row.set_subtitle_lines(0);
+    let book_url_row = copy_row(&gettext("Server URL"));
+    let book_user_row = copy_row(&gettext("Username"));
+    let book_password_row = copy_row(&gettext("Password"));
+    let book_rows = [
+        book_help_row.clone(),
+        book_url_row.clone(),
+        book_user_row.clone(),
+        book_password_row.clone(),
+    ];
+    for row in &book_rows {
+        book_group.add(row);
+    }
+    let show_book_details = {
+        let book_rows = book_rows.clone();
+        move |config: &Config| {
+            book_url_row.set_subtitle(&config.birthday_calendar.url());
+            book_user_row.set_subtitle(BirthdayCalendar::USER);
+            book_password_row.set_subtitle(&config.birthday_calendar.password);
+            for row in &book_rows {
+                row.set_visible(config.address_book_active());
+            }
+        }
+    };
+    show_book_details(config);
+    let show_details = Rc::new(show_details);
+    let show_book_details = Rc::new(show_book_details);
+
     page.add(&list_group);
     page.add(&phone_group);
     page.add(&maps_group);
     page.add(&birthday_group);
+    page.add(&book_group);
     dialog.add(&page);
 
     let apply = {
@@ -210,6 +254,8 @@ pub fn dialog(config: &Config, on_change: impl Fn(Config) + 'static) -> adw::Pre
     birthday_row.connect_active_notify({
         let apply = apply.clone();
         let current = current.clone();
+        let show_details = show_details.clone();
+        let show_book_details = show_book_details.clone();
         move |row| {
             let on = row.is_active();
             apply(&|c| {
@@ -222,6 +268,26 @@ pub fn dialog(config: &Config, on_change: impl Fn(Config) + 'static) -> adw::Pre
                 start_service_at_login();
             }
             show_details(&current.borrow().birthday_calendar);
+            show_book_details(&current.borrow());
+        }
+    });
+    book_row.connect_active_notify({
+        let apply = apply.clone();
+        let current = current.clone();
+        move |row| {
+            let on = row.is_active();
+            apply(&|c| {
+                c.address_book.enabled = on;
+                // The address book shares the calendar's server and password.
+                if on && c.birthday_calendar.password.is_empty() {
+                    c.birthday_calendar.password = BirthdayCalendar::new_password();
+                }
+            });
+            if on {
+                start_service_at_login();
+            }
+            show_details(&current.borrow().birthday_calendar);
+            show_book_details(&current.borrow());
         }
     });
     map_row.connect_selected_notify({
@@ -305,7 +371,7 @@ fn copy_row(title: &str) -> adw::ActionRow {
     row
 }
 
-/// Makes `contactsd`, which serves the birthday calendar, start at every login
+/// Makes `contactsd`, which serves the birthday calendar and the address book, start at every login
 /// and run now (`systemctl --user enable --now`). Calendar fetches the birthdays
 /// on its own schedule, so the service must not wait for a D-Bus call.
 fn start_service_at_login() {
