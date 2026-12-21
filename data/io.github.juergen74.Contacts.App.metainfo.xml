@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.juergen74.Contacts.App</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary</project_license>
+  <name>Contacts</name>
+  <name xml:lang="de">Kontakte</name>
+  <summary>Keep the names and numbers of the people you know</summary>
+  <summary xml:lang="de">Namen und Nummern der Menschen verwalten, die du kennst</summary>
+  <developer id="io.github.juergen74">
+    <name>Juergen74</name>
+  </developer>
+  <description>
+    <p>An address book for the Linux desktop, modelled on Apple Contacts. It keeps your contacts in a folder of plain vCard files that other programs can read too.</p>
+    <p xml:lang="de">Ein Adressbuch für den Linux-Desktop nach dem Vorbild von Apple Kontakte. Es speichert deine Kontakte in einem Ordner mit einfachen vCard-Dateien, die auch andere Programme lesen können.</p>
+    <ul>
+      <li>Import the vCard export of Apple Contacts and export contacts again</li>
+      <li xml:lang="de">Importiert den vCard-Export von Apple Kontakte und exportiert Kontakte wieder</li>
+      <li>Search, edit, photos, birthdays and My Card</li>
+      <li xml:lang="de">Suchen, Bearbeiten, Fotos, Geburtstage und Meine Karte</li>
+      <li>Stores every contact as a plain .vcf file</li>
+      <li xml:lang="de">Speichert jeden Kontakt als einfache .vcf-Datei</li>
+      <li>A D-Bus service tells call monitors such as FritzMonitor who is calling</li>
+      <li xml:lang="de">Ein D-Bus-Dienst sagt Anrufmonitoren wie FritzMonitor, wer anruft</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.juergen74.Contacts.App.desktop</launchable>
+  <url type="homepage">https://github.com/Juergen74/Contacts</url>
+  <url type="bugtracker">https://github.com/Juergen74/Contacts/issues</url>
+  <categories>
+    <category>Office</category>
+    <category>ContactManagement</category>
+  </categories>
+  <keywords>
+    <keyword>address book</keyword>
+    <keyword>vCard</keyword>
+  </keywords>
+  <provides>
+    <binary>contacts</binary>
+    <binary>contactsd</binary>
+    <binary>contacts-cli</binary>
+    <dbus type="user">io.github.juergen74.Contacts</dbus>
+    <mediatype>text/vcard</mediatype>
+    <mediatype>text/x-vcard</mediatype>
+  </provides>
+  <requires>
+    <display_length compare="ge">360</display_length>
+  </requires>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+    <control>touch</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-21">
+      <description>
+        <p>First release.</p>
+      </description>
+    </release>
+  </releases>
+</component>

@@ -1209,6 +1209,16 @@ impl ContactsWindow {
         );
     }
 
+    /// Imports `files` given on the command line (as from a double-click on a .vcf),
+    /// asking first if some of their contacts exist already. Ignored while editing.
+    pub fn import_files(&self, files: Vec<gio::File>) {
+        if self.is_editing() || self.imp().store.borrow().is_none() {
+            tracing::warn!("not importing {} file(s) now", files.len());
+            return;
+        }
+        self.import_gio_files(files);
+    }
+
     /// Reads the given files and imports them.
     fn import_gio_files(&self, files: Vec<gio::File>) {
         let mut read = Vec::new();

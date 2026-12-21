@@ -1,0 +1,43 @@
+.TH CONTACTS-CLI 1 "December 2026" "contacts-linux 0.1.0" "User Commands"
+.SH NAME
+contacts\-cli \- import, export, list and look up contacts
+.SH SYNOPSIS
+.B contacts\-cli
+[\fB\-\-store\fR \fIDIR\fR] \fICOMMAND\fR [\fIARGS\fR]
+.SH DESCRIPTION
+Works on the same contacts folder as the
+.BR contacts (1)
+window. Run \fBcontacts\-cli help \fICOMMAND\fR for the options of a command.
+.SH COMMANDS
+.TP
+.B import \fIFILE\fR...
+Import .vcf files ("\-" reads standard input).
+.TP
+.B export
+Export contacts as one .vcf file (all of them unless \fB\-\-uid\fR is given).
+.TP
+.B list
+List all contacts: UID, name and first phone number.
+.TP
+.B lookup \fINUMBER\fR
+Print the name for a phone number; exit status 1 if it is unknown.
+.TP
+.B search \fITEXT\fR
+Search by name, company, email or phone digits; exit status 1 if nothing matches.
+.TP
+.B show \fIUID\fR
+Show every field of one contact.
+.SH OPTIONS
+.TP
+.BI \-\-store " DIR"
+Use the contacts folder \fIDIR\fR instead of \fI~/.local/share/contacts\fR
+(default: \fB$CONTACTS_STORE\fR).
+.SH EXAMPLES
+.nf
+contacts\-cli import ~/Downloads/Contacts.vcf
+contacts\-cli lookup "030 555\-0123"
+contacts\-cli export \-\-v3 \-o contacts.vcf
+.fi
+.SH SEE ALSO
+.BR contacts (1),
+.BR contactsd (1)

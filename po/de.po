@@ -1,0 +1,798 @@
+# German translation of Contacts.
+# This file is distributed under the same license as the contacts package.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: contacts 0.1.0\n"
+"Report-Msgid-Bugs-To: https://github.com/Juergen74/Contacts/issues\n"
+"PO-Revision-Date: 2026-12-21 01:00+0100\n"
+"Last-Translator: Claude (Anthropic)\n"
+"Language-Team: German\n"
+"Language: de\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: crates/contacts-app/data/gtk/help-overlay.ui:12
+#: crates/contacts-app/src/transfer.rs:131
+#: crates/contacts-app/src/ui/window.blp:6
+#: crates/contacts-app/src/ui/window.blp:83
+#: crates/contacts-app/src/window.rs:1594
+msgid "Contacts"
+msgstr "Kontakte"
+
+#: crates/contacts-app/data/gtk/help-overlay.ui:15
+msgid "New contact"
+msgstr "Neuer Kontakt"
+
+#: crates/contacts-app/data/gtk/help-overlay.ui:21
+msgid "Edit contact / done editing"
+msgstr "Kontakt bearbeiten / Bearbeiten beenden"
+
+#: crates/contacts-app/data/gtk/help-overlay.ui:27
+msgid "Delete contact"
+msgstr "Kontakt löschen"
+
+#: crates/contacts-app/data/gtk/help-overlay.ui:33
+msgid "Cancel editing or clear the search"
+msgstr "Bearbeiten abbrechen oder Suche löschen"
+
+#: crates/contacts-app/data/gtk/help-overlay.ui:39
+#: crates/contacts-app/src/ui/window.blp:119
+msgid "Search"
+msgstr "Suchen"
+
+#: crates/contacts-app/data/gtk/help-overlay.ui:47
+msgid "Import and Export"
+msgstr "Importieren und Exportieren"
+
+#: crates/contacts-app/data/gtk/help-overlay.ui:50
+msgid "Import vCard files"
+msgstr "vCard-Dateien importieren"
+
+#: crates/contacts-app/data/gtk/help-overlay.ui:56
+msgid "Export selected contacts"
+msgstr "Ausgewählte Kontakte exportieren"
+
+#: crates/contacts-app/data/gtk/help-overlay.ui:64
+msgid "General"
+msgstr "Allgemein"
+
+#: crates/contacts-app/data/gtk/help-overlay.ui:67
+#: crates/contacts-app/src/prefs.rs:67
+#: crates/contacts-app/src/ui/window.blp:354
+msgid "Preferences"
+msgstr "Einstellungen"
+
+#: crates/contacts-app/data/gtk/help-overlay.ui:73
+msgid "Keyboard shortcuts"
+msgstr "Tastaturkürzel"
+
+#: crates/contacts-app/data/gtk/help-overlay.ui:79
+msgid "Close window"
+msgstr "Fenster schließen"
+
+#: crates/contacts-app/data/gtk/help-overlay.ui:85
+msgid "Quit"
+msgstr "Beenden"
+
+#: crates/contacts-app/src/card.rs:66
+msgid "mobile"
+msgstr "mobil"
+
+#: crates/contacts-app/src/card.rs:67
+msgid "iPhone"
+msgstr "iPhone"
+
+#: crates/contacts-app/src/card.rs:68
+msgid "home"
+msgstr "privat"
+
+#: crates/contacts-app/src/card.rs:69
+msgid "work"
+msgstr "Arbeit"
+
+#: crates/contacts-app/src/card.rs:70
+msgid "main"
+msgstr "Hauptnummer"
+
+#: crates/contacts-app/src/card.rs:71
+msgid "home fax"
+msgstr "Fax privat"
+
+#: crates/contacts-app/src/card.rs:72
+msgid "work fax"
+msgstr "Fax Arbeit"
+
+#: crates/contacts-app/src/card.rs:73
+msgid "pager"
+msgstr "Pager"
+
+#: crates/contacts-app/src/card.rs:74
+msgid "other"
+msgstr "andere"
+
+#: crates/contacts-app/src/card.rs:76
+msgid "homepage"
+msgstr "Homepage"
+
+#: crates/contacts-app/src/card.rs:77
+msgid "anniversary"
+msgstr "Jahrestag"
+
+#. Translators: date format with year, see GLib's g_date_time_format().
+#: crates/contacts-app/src/card.rs:164
+msgid "%B %-e, %Y"
+msgstr "%-e. %B %Y"
+
+#. Translators: date format without year (birthdays), see g_date_time_format().
+#: crates/contacts-app/src/card.rs:167
+msgid "%B %-e"
+msgstr "%-e. %B"
+
+#: crates/contacts-app/src/card.rs:278 crates/contacts-app/src/edit_view.rs:762
+msgid "birthday"
+msgstr "Geburtstag"
+
+#: crates/contacts-app/src/card.rs:302
+msgid "note"
+msgstr "Notiz"
+
+#: crates/contacts-app/src/card.rs:321
+msgid "categories"
+msgstr "Kategorien"
+
+#: crates/contacts-app/src/card_view.rs:49
+msgid "Drag to export this contact as a vCard file"
+msgstr "Ziehen, um diesen Kontakt als vCard-Datei zu exportieren"
+
+#: crates/contacts-app/src/card_view.rs:55
+msgid "My Card"
+msgstr "Meine Karte"
+
+#. Translators: a nickname shown in quotes under the name.
+#: crates/contacts-app/src/card_view.rs:71
+msgid "“{}”"
+msgstr "„{}“"
+
+#: crates/contacts-app/src/card_view.rs:91
+msgid "call"
+msgstr "anrufen"
+
+#: crates/contacts-app/src/card_view.rs:97
+msgid "mail"
+msgstr "E-Mail"
+
+#: crates/contacts-app/src/card_view.rs:103
+msgid "copy"
+msgstr "kopieren"
+
+#: crates/contacts-app/src/card_view.rs:154
+msgid "Show on Map"
+msgstr "In Karte zeigen"
+
+#: crates/contacts-app/src/card_view.rs:164
+msgid "Copy"
+msgstr "Kopieren"
+
+#: crates/contacts-app/src/card_view.rs:183
+msgid "No app found to open this link"
+msgstr "Keine App zum Öffnen dieses Links gefunden"
+
+#: crates/contacts-app/src/card_view.rs:192
+msgid "Copied to clipboard"
+msgstr "In die Zwischenablage kopiert"
+
+#: crates/contacts-app/src/edit_view.rs:51
+msgid "Prefix"
+msgstr "Präfix"
+
+#: crates/contacts-app/src/edit_view.rs:52
+msgid "Middle Name"
+msgstr "Zweiter Vorname"
+
+#: crates/contacts-app/src/edit_view.rs:53
+msgid "Suffix"
+msgstr "Suffix"
+
+#: crates/contacts-app/src/edit_view.rs:54
+msgid "Nickname"
+msgstr "Spitzname"
+
+#: crates/contacts-app/src/edit_view.rs:254
+msgid "Choose Photo…"
+msgstr "Foto auswählen …"
+
+#: crates/contacts-app/src/edit_view.rs:255
+msgid "Remove Photo"
+msgstr "Foto entfernen"
+
+#: crates/contacts-app/src/edit_view.rs:263
+msgid "Change photo (or drop an image here)"
+msgstr "Foto ändern (oder ein Bild hierher ziehen)"
+
+#: crates/contacts-app/src/edit_view.rs:265
+msgid "Photo"
+msgstr "Foto"
+
+#: crates/contacts-app/src/edit_view.rs:281
+msgid "edit photo"
+msgstr "Foto bearbeiten"
+
+#: crates/contacts-app/src/edit_view.rs:307
+msgid "Images (JPEG, PNG)"
+msgstr "Bilder (JPEG, PNG)"
+
+#: crates/contacts-app/src/edit_view.rs:313
+msgid "Choose Photo"
+msgstr "Foto auswählen"
+
+#: crates/contacts-app/src/edit_view.rs:347
+msgid "This image cannot be used as a photo"
+msgstr "Dieses Bild kann nicht als Foto verwendet werden"
+
+#: crates/contacts-app/src/edit_view.rs:408 crates/contacts-app/src/prefs.rs:76
+msgid "First Name"
+msgstr "Vorname"
+
+#: crates/contacts-app/src/edit_view.rs:416 crates/contacts-app/src/prefs.rs:75
+msgid "Last Name"
+msgstr "Nachname"
+
+#: crates/contacts-app/src/edit_view.rs:424
+msgid "Company"
+msgstr "Firma"
+
+#: crates/contacts-app/src/edit_view.rs:430
+msgid "Department"
+msgstr "Abteilung"
+
+#: crates/contacts-app/src/edit_view.rs:436
+msgid "Job Title"
+msgstr "Berufsbezeichnung"
+
+#: crates/contacts-app/src/edit_view.rs:442
+msgid "Company Card"
+msgstr "Firmenkarte"
+
+#: crates/contacts-app/src/edit_view.rs:443
+msgid "Show the company name instead of the person"
+msgstr "Firmennamen statt der Person anzeigen"
+
+#: crates/contacts-app/src/edit_view.rs:476
+msgid "Add Field"
+msgstr "Feld hinzufügen"
+
+#: crates/contacts-app/src/edit_view.rs:481
+msgid "Name"
+msgstr "Name"
+
+#: crates/contacts-app/src/edit_view.rs:487
+msgid "Phone"
+msgstr "Telefon"
+
+#: crates/contacts-app/src/edit_view.rs:487
+msgid "add phone"
+msgstr "Telefon hinzufügen"
+
+#: crates/contacts-app/src/edit_view.rs:488
+msgid "Email"
+msgstr "E-Mail"
+
+#: crates/contacts-app/src/edit_view.rs:488
+msgid "add email"
+msgstr "E-Mail hinzufügen"
+
+#: crates/contacts-app/src/edit_view.rs:489
+msgid "URL"
+msgstr "URL"
+
+#: crates/contacts-app/src/edit_view.rs:489
+msgid "add URL"
+msgstr "URL hinzufügen"
+
+#: crates/contacts-app/src/edit_view.rs:490
+msgid "Address"
+msgstr "Adresse"
+
+#: crates/contacts-app/src/edit_view.rs:490
+msgid "add address"
+msgstr "Adresse hinzufügen"
+
+#: crates/contacts-app/src/edit_view.rs:491
+msgid "Dates"
+msgstr "Daten"
+
+#: crates/contacts-app/src/edit_view.rs:491
+msgid "add date"
+msgstr "Datum hinzufügen"
+
+#: crates/contacts-app/src/edit_view.rs:533
+msgid "This number cannot be matched to incoming calls"
+msgstr "Diese Nummer kann eingehenden Anrufen nicht zugeordnet werden"
+
+#: crates/contacts-app/src/edit_view.rs:588
+#: crates/contacts-app/src/edit_view.rs:774
+msgid "Remove"
+msgstr "Entfernen"
+
+#: crates/contacts-app/src/edit_view.rs:616
+msgid "Custom…"
+msgstr "Eigenes …"
+
+#: crates/contacts-app/src/edit_view.rs:622
+msgid "Label"
+msgstr "Etikett"
+
+#: crates/contacts-app/src/edit_view.rs:655
+msgid "Custom Label"
+msgstr "Eigenes Etikett"
+
+#: crates/contacts-app/src/edit_view.rs:658
+msgid "e.g. holiday home"
+msgstr "z. B. Ferienhaus"
+
+#: crates/contacts-app/src/edit_view.rs:666
+#: crates/contacts-app/src/ui/window.blp:207
+#: crates/contacts-app/src/window.rs:987 crates/contacts-app/src/window.rs:1035
+#: crates/contacts-app/src/window.rs:1268
+#: crates/contacts-app/src/window.rs:1443
+msgid "Cancel"
+msgstr "Abbrechen"
+
+#: crates/contacts-app/src/edit_view.rs:667
+msgid "Set Label"
+msgstr "Etikett festlegen"
+
+#: crates/contacts-app/src/edit_view.rs:715
+msgid "Street"
+msgstr "Straße"
+
+#: crates/contacts-app/src/edit_view.rs:716
+msgid "Postal Code"
+msgstr "Postleitzahl"
+
+#: crates/contacts-app/src/edit_view.rs:719
+msgid "City"
+msgstr "Ort"
+
+#: crates/contacts-app/src/edit_view.rs:720
+msgid "Region"
+msgstr "Bundesland"
+
+#: crates/contacts-app/src/edit_view.rs:721
+#: crates/contacts-app/src/prefs.rs:101
+msgid "Country"
+msgstr "Land"
+
+#: crates/contacts-app/src/edit_view.rs:722
+msgid "PO Box"
+msgstr "Postfach"
+
+#: crates/contacts-app/src/edit_view.rs:789
+msgid "add birthday"
+msgstr "Geburtstag hinzufügen"
+
+#: crates/contacts-app/src/edit_view.rs:840
+msgid "Change date"
+msgstr "Datum ändern"
+
+#: crates/contacts-app/src/edit_view.rs:859
+#: crates/contacts-app/src/edit_view.rs:878
+msgid "Day"
+msgstr "Tag"
+
+#: crates/contacts-app/src/edit_view.rs:865
+#: crates/contacts-app/src/edit_view.rs:880
+msgid "Month"
+msgstr "Monat"
+
+#: crates/contacts-app/src/edit_view.rs:868
+msgid "no year"
+msgstr "ohne Jahr"
+
+#: crates/contacts-app/src/edit_view.rs:872
+msgid "Leave empty for a date without year"
+msgstr "Leer lassen für ein Datum ohne Jahr"
+
+#: crates/contacts-app/src/edit_view.rs:873
+#: crates/contacts-app/src/edit_view.rs:882
+msgid "Year"
+msgstr "Jahr"
+
+#: crates/contacts-app/src/edit_view.rs:936
+#: crates/contacts-app/src/edit_view.rs:946
+msgid "Note"
+msgstr "Notiz"
+
+#: crates/contacts-app/src/main.rs:179 crates/contacts-app/src/window.rs:1546
+msgid "Contact not found"
+msgstr "Kontakt nicht gefunden"
+
+#: crates/contacts-app/src/prefs.rs:17
+msgid "Germany"
+msgstr "Deutschland"
+
+#: crates/contacts-app/src/prefs.rs:18
+msgid "Austria"
+msgstr "Österreich"
+
+#: crates/contacts-app/src/prefs.rs:19
+msgid "Switzerland"
+msgstr "Schweiz"
+
+#: crates/contacts-app/src/prefs.rs:20
+msgid "Netherlands"
+msgstr "Niederlande"
+
+#: crates/contacts-app/src/prefs.rs:21
+msgid "Belgium"
+msgstr "Belgien"
+
+#: crates/contacts-app/src/prefs.rs:22
+msgid "Luxembourg"
+msgstr "Luxemburg"
+
+#: crates/contacts-app/src/prefs.rs:23
+msgid "France"
+msgstr "Frankreich"
+
+#: crates/contacts-app/src/prefs.rs:24
+msgid "Denmark"
+msgstr "Dänemark"
+
+#: crates/contacts-app/src/prefs.rs:25
+msgid "Poland"
+msgstr "Polen"
+
+#: crates/contacts-app/src/prefs.rs:26
+msgid "Czechia"
+msgstr "Tschechien"
+
+#: crates/contacts-app/src/prefs.rs:58
+msgid "Other"
+msgstr "Anderes"
+
+#: crates/contacts-app/src/prefs.rs:71
+msgid "Contact List"
+msgstr "Kontaktliste"
+
+#: crates/contacts-app/src/prefs.rs:73
+msgid "Sort By"
+msgstr "Sortieren nach"
+
+#: crates/contacts-app/src/prefs.rs:83
+msgid "Show Names As"
+msgstr "Namen anzeigen als"
+
+#: crates/contacts-app/src/prefs.rs:85
+msgid "First Last"
+msgstr "Vorname Nachname"
+
+#: crates/contacts-app/src/prefs.rs:86
+msgid "Last First"
+msgstr "Nachname Vorname"
+
+#: crates/contacts-app/src/prefs.rs:96
+msgid "Phone Numbers"
+msgstr "Telefonnummern"
+
+#: crates/contacts-app/src/prefs.rs:98
+msgid "Numbers that start with a single 0 are matched as numbers in this country."
+msgstr "Nummern, die mit einer einzelnen 0 beginnen, werden als Nummern in diesem Land zugeordnet."
+
+#: crates/contacts-app/src/prefs.rs:106
+msgid "Country Calling Code"
+msgstr "Ländervorwahl"
+
+#: crates/contacts-app/src/transfer.rs:13
+msgid "vCard 3.0 (Apple Contacts)"
+msgstr "vCard 3.0 (Apple Kontakte)"
+
+#: crates/contacts-app/src/transfer.rs:14
+msgid "vCard 4.0"
+msgstr "vCard 4.0"
+
+#: crates/contacts-app/src/transfer.rs:54
+msgid "{}: no contacts found"
+msgstr "{}: keine Kontakte gefunden"
+
+#. Translators: {} is a number of contacts.
+#: crates/contacts-app/src/transfer.rs:79
+msgid "{} added"
+msgid_plural "{} added"
+msgstr[0] "{} hinzugefügt"
+msgstr[1] "{} hinzugefügt"
+
+#. Translators: {} is a number of contacts that replaced existing ones.
+#: crates/contacts-app/src/transfer.rs:81
+msgid "{} updated"
+msgid_plural "{} updated"
+msgstr[0] "{} aktualisiert"
+msgstr[1] "{} aktualisiert"
+
+#. Translators: {} is a number of contacts that were already there and left alone.
+#: crates/contacts-app/src/transfer.rs:83
+msgid "{} skipped"
+msgid_plural "{} skipped"
+msgstr[0] "{} übersprungen"
+msgstr[1] "{} übersprungen"
+
+#. Translators: {} is a number of contacts that could not be imported.
+#: crates/contacts-app/src/transfer.rs:85
+msgid "{} failed"
+msgid_plural "{} failed"
+msgstr[0] "{} fehlgeschlagen"
+msgstr[1] "{} fehlgeschlagen"
+
+#: crates/contacts-app/src/transfer.rs:87
+msgid "No contacts found"
+msgstr "Keine Kontakte gefunden"
+
+#. Translators: {} is a number of contacts.
+#: crates/contacts-app/src/transfer.rs:141
+msgid "Export {} Contact"
+msgid_plural "Export {} Contacts"
+msgstr[0] "{} Kontakt exportieren"
+msgstr[1] "{} Kontakte exportieren"
+
+#: crates/contacts-app/src/ui/window.blp:36
+msgid "Lists"
+msgstr "Listen"
+
+#: crates/contacts-app/src/ui/window.blp:62
+#: crates/contacts-app/src/ui/window.blp:92
+msgid "All Contacts"
+msgstr "Alle Kontakte"
+
+#: crates/contacts-app/src/ui/window.blp:101
+msgid "Main Menu"
+msgstr "Hauptmenü"
+
+#: crates/contacts-app/src/ui/window.blp:109
+msgid "New Contact (Ctrl+N)"
+msgstr "Neuer Kontakt (Strg+N)"
+
+#: crates/contacts-app/src/ui/window.blp:144
+msgid "No Contacts"
+msgstr "Keine Kontakte"
+
+#: crates/contacts-app/src/ui/window.blp:145
+msgid "Import your contacts with Ctrl+I"
+msgstr "Importiere deine Kontakte mit Strg+I"
+
+#: crates/contacts-app/src/ui/window.blp:148
+#: crates/contacts-app/src/ui/window.blp:330
+msgid "Import…"
+msgstr "Importieren …"
+
+#: crates/contacts-app/src/ui/window.blp:169
+msgid "No Results"
+msgstr "Keine Treffer"
+
+#: crates/contacts-app/src/ui/window.blp:170
+msgid "Try a different search"
+msgstr "Versuche einen anderen Suchbegriff"
+
+#: crates/contacts-app/src/ui/window.blp:183
+msgid "Cannot Open Contacts"
+msgstr "Kontakte können nicht geöffnet werden"
+
+#: crates/contacts-app/src/ui/window.blp:195
+#: crates/contacts-app/src/window.rs:604
+msgid "Contact"
+msgstr "Kontakt"
+
+#: crates/contacts-app/src/ui/window.blp:208
+msgid "Discard changes (Escape)"
+msgstr "Änderungen verwerfen (Esc)"
+
+#: crates/contacts-app/src/ui/window.blp:215
+msgid "Done"
+msgstr "Fertig"
+
+#: crates/contacts-app/src/ui/window.blp:216
+msgid "Save changes (Ctrl+L)"
+msgstr "Änderungen sichern (Strg+L)"
+
+#: crates/contacts-app/src/ui/window.blp:228
+msgid "Contact Menu"
+msgstr "Kontaktmenü"
+
+#: crates/contacts-app/src/ui/window.blp:234
+msgid "Edit"
+msgstr "Bearbeiten"
+
+#: crates/contacts-app/src/ui/window.blp:235
+msgid "Edit this contact (Ctrl+L)"
+msgstr "Diesen Kontakt bearbeiten (Strg+L)"
+
+#: crates/contacts-app/src/ui/window.blp:246
+msgid "No Contact Selected"
+msgstr "Kein Kontakt ausgewählt"
+
+#: crates/contacts-app/src/ui/window.blp:261
+#: crates/contacts-app/src/window.rs:1444
+msgid "Export…"
+msgstr "Exportieren …"
+
+#: crates/contacts-app/src/ui/window.blp:309
+msgid "Make This My Card"
+msgstr "Als meine Karte festlegen"
+
+#: crates/contacts-app/src/ui/window.blp:314
+msgid "Export vCard…"
+msgstr "vCard exportieren …"
+
+#: crates/contacts-app/src/ui/window.blp:321
+msgid "Delete Contact…"
+msgstr "Kontakt löschen …"
+
+#: crates/contacts-app/src/ui/window.blp:335
+msgid "Export Selected…"
+msgstr "Auswahl exportieren …"
+
+#: crates/contacts-app/src/ui/window.blp:340
+msgid "Export All…"
+msgstr "Alle exportieren …"
+
+#: crates/contacts-app/src/ui/window.blp:347
+msgid "Go to My Card"
+msgstr "Gehe zu meiner Karte"
+
+#: crates/contacts-app/src/ui/window.blp:359
+msgid "Keyboard Shortcuts"
+msgstr "Tastaturkürzel"
+
+#: crates/contacts-app/src/ui/window.blp:364
+msgid "About Contacts"
+msgstr "Über Kontakte"
+
+#. Translators: {} is a number of selected contacts.
+#: crates/contacts-app/src/window.rs:597
+msgid "{} Contact Selected"
+msgid_plural "{} Contacts Selected"
+msgstr[0] "{} Kontakt ausgewählt"
+msgstr[1] "{} Kontakte ausgewählt"
+
+#: crates/contacts-app/src/window.rs:855
+msgid "New Contact"
+msgstr "Neuer Kontakt"
+
+#: crates/contacts-app/src/window.rs:918
+msgid "A contact needs a name, a company, a phone number or an email address"
+msgstr "Ein Kontakt braucht einen Namen, eine Firma, eine Telefonnummer oder eine E-Mail-Adresse"
+
+#: crates/contacts-app/src/window.rs:934
+msgid "The contact could not be saved"
+msgstr "Der Kontakt konnte nicht gesichert werden"
+
+#: crates/contacts-app/src/window.rs:955
+msgid "Discard Changes?"
+msgstr "Änderungen verwerfen?"
+
+#: crates/contacts-app/src/window.rs:956
+msgid "Your changes to this contact will be lost."
+msgstr "Deine Änderungen an diesem Kontakt gehen verloren."
+
+#: crates/contacts-app/src/window.rs:959
+msgid "Keep Editing"
+msgstr "Weiter bearbeiten"
+
+#: crates/contacts-app/src/window.rs:960 crates/contacts-app/src/window.rs:988
+msgid "Discard"
+msgstr "Verwerfen"
+
+#: crates/contacts-app/src/window.rs:983
+msgid "Save Changes?"
+msgstr "Änderungen sichern?"
+
+#: crates/contacts-app/src/window.rs:984
+msgid "The contact you are editing has unsaved changes."
+msgstr "Der Kontakt, den du bearbeitest, hat ungesicherte Änderungen."
+
+#: crates/contacts-app/src/window.rs:989
+msgid "Save"
+msgstr "Sichern"
+
+#. Translators: {} is the contact's name.
+#: crates/contacts-app/src/window.rs:1027
+msgid "Delete {}?"
+msgstr "„{}“ löschen?"
+
+#: crates/contacts-app/src/window.rs:1031
+msgid "The contact is moved to the trash, where you can restore it."
+msgstr "Der Kontakt wird in den Papierkorb verschoben, wo du ihn wiederherstellen kannst."
+
+#: crates/contacts-app/src/window.rs:1036
+msgid "Delete"
+msgstr "Löschen"
+
+#: crates/contacts-app/src/window.rs:1083
+msgid "The contact could not be moved to the trash"
+msgstr "Der Kontakt konnte nicht in den Papierkorb verschoben werden"
+
+#: crates/contacts-app/src/window.rs:1174
+msgid "vCard Files"
+msgstr "vCard-Dateien"
+
+#: crates/contacts-app/src/window.rs:1183
+msgid "Import Contacts"
+msgstr "Kontakte importieren"
+
+#: crates/contacts-app/src/window.rs:1184
+msgid "Import"
+msgstr "Importieren"
+
+#: crates/contacts-app/src/window.rs:1261
+msgid "One of the imported contacts is already in Contacts. Replace it with the imported version?"
+msgid_plural "{} of the imported contacts are already in Contacts. Replace them with the imported versions?"
+msgstr[0] "Einer der importierten Kontakte ist bereits in Kontakte vorhanden. Durch die importierte Version ersetzen?"
+msgstr[1] "{} der importierten Kontakte sind bereits in Kontakte vorhanden. Durch die importierten Versionen ersetzen?"
+
+#: crates/contacts-app/src/window.rs:1266
+msgid "Contacts Already Exist"
+msgstr "Kontakte sind bereits vorhanden"
+
+#: crates/contacts-app/src/window.rs:1269
+msgid "Keep Both"
+msgstr "Beide behalten"
+
+#: crates/contacts-app/src/window.rs:1270
+msgid "Skip"
+msgstr "Überspringen"
+
+#: crates/contacts-app/src/window.rs:1271
+msgid "Replace"
+msgstr "Ersetzen"
+
+#: crates/contacts-app/src/window.rs:1322
+msgid "Details"
+msgstr "Details"
+
+#: crates/contacts-app/src/window.rs:1336
+msgid "Import Problems"
+msgstr "Probleme beim Importieren"
+
+#: crates/contacts-app/src/window.rs:1352
+msgid "Close"
+msgstr "Schließen"
+
+#: crates/contacts-app/src/window.rs:1434
+msgid "Format"
+msgstr "Format"
+
+#: crates/contacts-app/src/window.rs:1477
+msgid "Export Contacts"
+msgstr "Kontakte exportieren"
+
+#: crates/contacts-app/src/window.rs:1478
+msgid "Export"
+msgstr "Exportieren"
+
+#: crates/contacts-app/src/window.rs:1521
+msgid "{} contact exported"
+msgid_plural "{} contacts exported"
+msgstr[0] "{} Kontakt exportiert"
+msgstr[1] "{} Kontakte exportiert"
+
+#: crates/contacts-app/src/window.rs:1527
+msgid "The contacts could not be exported"
+msgstr "Die Kontakte konnten nicht exportiert werden"
+
+#: crates/contacts-app/src/window.rs:1561
+msgid "The settings could not be saved"
+msgstr "Die Einstellungen konnten nicht gesichert werden"
+
+#: crates/contacts-app/src/window.rs:1600
+msgid "Your address book, modelled on Apple Contacts. It also tells the FritzMonitor call monitor who is calling."
+msgstr "Dein Adressbuch, nach dem Vorbild von Apple Kontakte. Es sagt auch dem Anrufmonitor FritzMonitor, wer anruft."
+
+#: crates/contacts-app/src/window.rs:1604
+msgid "translator-credits"
+msgstr "Claude (Anthropic)"
+
+#: crates/contacts-app/src/window.rs:1703
+msgid "me"
+msgstr "ich"

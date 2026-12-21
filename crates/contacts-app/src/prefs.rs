@@ -6,19 +6,24 @@ use gettextrs::gettext;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+/// Marks a string for translation without translating it (for `po/update-pot.sh`).
+const fn gettext_noop(text: &'static str) -> &'static str {
+    text
+}
+
 /// Countries offered in the country dropdown: (English name, calling code).
 /// The dropdown ends with "Other", which leaves the code to the entry row.
 pub const COUNTRIES: [(&str, &str); 10] = [
-    ("Germany", "49"),
-    ("Austria", "43"),
-    ("Switzerland", "41"),
-    ("Netherlands", "31"),
-    ("Belgium", "32"),
-    ("Luxembourg", "352"),
-    ("France", "33"),
-    ("Denmark", "45"),
-    ("Poland", "48"),
-    ("Czechia", "420"),
+    (gettext_noop("Germany"), "49"),
+    (gettext_noop("Austria"), "43"),
+    (gettext_noop("Switzerland"), "41"),
+    (gettext_noop("Netherlands"), "31"),
+    (gettext_noop("Belgium"), "32"),
+    (gettext_noop("Luxembourg"), "352"),
+    (gettext_noop("France"), "33"),
+    (gettext_noop("Denmark"), "45"),
+    (gettext_noop("Poland"), "48"),
+    (gettext_noop("Czechia"), "420"),
 ];
 
 /// The dropdown position for a country code; `COUNTRIES.len()` means "Other".

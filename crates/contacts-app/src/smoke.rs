@@ -21,6 +21,7 @@
 //!
 //! With `--show-contact UID`, the first contact is not selected; set
 //! `CONTACTS_SMOKE_EXPECT_UID` to check which contact ends up shown.
+//! `CONTACTS_SMOKE_EXPECT_TITLE` checks the window title (e.g. "Kontakte" in German).
 
 use crate::window::ContactsWindow;
 use adw::prelude::*;
@@ -247,6 +248,14 @@ fn finish(app: &adw::Application, window: &ContactsWindow, ok: &Cell<bool>, mode
     if let Some(expected) = env("CONTACTS_SMOKE_EXPECT_UID") {
         if window.selected_uid().as_deref() != Some(expected.as_str()) {
             eprintln!("smoke test: expected {expected} to be shown");
+            ok.set(false);
+        }
+    }
+    if let Some(expected) = env("CONTACTS_SMOKE_EXPECT_TITLE") {
+        let title = window.title().unwrap_or_default();
+        eprintln!("smoke test: window title {title:?}");
+        if title != expected {
+            eprintln!("smoke test: expected the window title {expected:?}");
             ok.set(false);
         }
     }

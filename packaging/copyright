@@ -1,0 +1,14 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: Contacts
+Upstream-Contact: https://github.com/Juergen74/Contacts/issues
+Source: https://github.com/Juergen74/Contacts
+
+Files: *
+Copyright: 2026 Juergen74
+License: All-rights-reserved
+ This package was built from a private repository that has no license yet.
+ All rights reserved by the copyright holder.
+ .
+ The programs are statically linked with Rust crates from crates.io; each crate
+ keeps its own license (mostly MIT or Apache-2.0). Run
+ "cargo metadata --format-version 1" in the source tree for the full list.
