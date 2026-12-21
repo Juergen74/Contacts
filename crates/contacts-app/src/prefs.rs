@@ -1,8 +1,8 @@
-//! The Preferences dialog: sort order, display order, the default country code
-//! and the map used for addresses.
+//! The Preferences dialog: sort order, display order, the default country code,
+//! the map used for addresses and the birthday calendar.
 
 use adw::prelude::*;
-use contacts_core::{Config, DisplayOrder, MapProvider, SortOrder};
+use contacts_core::{BirthdayCalendar, Config, DisplayOrder, MapProvider, SortOrder};
 use gettextrs::gettext;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -125,9 +125,50 @@ pub fn dialog(config: &Config, on_change: impl Fn(Config) + 'static) -> adw::Pre
     });
     maps_group.add(&map_row);
 
+    let birthday_group = adw::PreferencesGroup::new();
+    birthday_group.set_title(&gettext("Birthdays in Calendar"));
+    birthday_group.set_description(Some(&gettext(
+        "Shows birthdays and anniversaries in Linux Mint's Calendar. The calendar stays on this computer.",
+    )));
+    let birthday_row = adw::SwitchRow::new();
+    birthday_row.set_title(&gettext("Show Birthdays in Calendar"));
+    birthday_row.set_active(config.birthday_calendar.active());
+    birthday_group.add(&birthday_row);
+    let help_row = adw::ActionRow::new();
+    help_row.set_title(&gettext("Add It in Calendar Once"));
+    help_row.set_subtitle(&gettext(
+        "In Calendar, open Calendars, choose Add a New Calendar… and CalDAV, and copy these three values there.",
+    ));
+    help_row.set_subtitle_lines(0);
+    let url_row = copy_row(&gettext("Server URL"));
+    let user_row = copy_row(&gettext("Username"));
+    let password_row = copy_row(&gettext("Password"));
+    let detail_rows = [
+        help_row.clone(),
+        url_row.clone(),
+        user_row.clone(),
+        password_row.clone(),
+    ];
+    for row in &detail_rows {
+        birthday_group.add(row);
+    }
+    let show_details = {
+        let detail_rows = detail_rows.clone();
+        move |calendar: &BirthdayCalendar| {
+            url_row.set_subtitle(&calendar.url());
+            user_row.set_subtitle(BirthdayCalendar::USER);
+            password_row.set_subtitle(&calendar.password);
+            for row in &detail_rows {
+                row.set_visible(calendar.active());
+            }
+        }
+    };
+    show_details(&config.birthday_calendar);
+
     page.add(&list_group);
     page.add(&phone_group);
     page.add(&maps_group);
+    page.add(&birthday_group);
     dialog.add(&page);
 
     let apply = {
@@ -164,6 +205,23 @@ pub fn dialog(config: &Config, on_change: impl Fn(Config) + 'static) -> adw::Pre
                 DisplayOrder::GivenFirst
             };
             apply(&|c| c.display_order = order);
+        }
+    });
+    birthday_row.connect_active_notify({
+        let apply = apply.clone();
+        let current = current.clone();
+        move |row| {
+            let on = row.is_active();
+            apply(&|c| {
+                c.birthday_calendar.enabled = on;
+                if on && c.birthday_calendar.password.is_empty() {
+                    c.birthday_calendar.password = BirthdayCalendar::new_password();
+                }
+            });
+            if on {
+                start_service_at_login();
+            }
+            show_details(&current.borrow().birthday_calendar);
         }
     });
     map_row.connect_selected_notify({
@@ -217,6 +275,55 @@ pub fn dialog(config: &Config, on_change: impl Fn(Config) + 'static) -> adw::Pre
         }
     });
     dialog
+}
+
+/// A row that shows a value with a button that copies it.
+fn copy_row(title: &str) -> adw::ActionRow {
+    let row = adw::ActionRow::new();
+    row.set_title(title);
+    row.add_css_class("property");
+    row.set_subtitle_selectable(true);
+    let button = gtk::Button::from_icon_name("edit-copy-symbolic");
+    button.set_valign(gtk::Align::Center);
+    button.add_css_class("flat");
+    button.set_tooltip_text(Some(&gettext("Copy")));
+    button.connect_clicked({
+        let row = row.clone();
+        move |button| {
+            button
+                .clipboard()
+                .set_text(&row.subtitle().unwrap_or_default());
+            if let Some(dialog) = button
+                .ancestor(adw::PreferencesDialog::static_type())
+                .and_downcast::<adw::PreferencesDialog>()
+            {
+                dialog.add_toast(adw::Toast::new(&gettext("Copied")));
+            }
+        }
+    });
+    row.add_suffix(&button);
+    row
+}
+
+/// Makes `contactsd`, which serves the birthday calendar, start at every login
+/// and run now (`systemctl --user enable --now`). Calendar fetches the birthdays
+/// on its own schedule, so the service must not wait for a D-Bus call.
+fn start_service_at_login() {
+    let launcher = gtk::gio::SubprocessLauncher::new(gtk::gio::SubprocessFlags::STDOUT_SILENCE);
+    match launcher.spawn(&[
+        std::ffi::OsStr::new("systemctl"),
+        std::ffi::OsStr::new("--user"),
+        std::ffi::OsStr::new("enable"),
+        std::ffi::OsStr::new("--now"),
+        std::ffi::OsStr::new("contactsd.service"),
+    ]) {
+        Ok(process) => process.wait_check_async(None::<&gtk::gio::Cancellable>, |result| {
+            if let Err(err) = result {
+                tracing::warn!("systemctl --user enable --now contactsd.service: {err}");
+            }
+        }),
+        Err(err) => tracing::warn!("cannot run systemctl: {err}"),
+    }
 }
 
 #[cfg(test)]

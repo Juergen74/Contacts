@@ -36,6 +36,13 @@ struct Args {
     verbose: u8,
 }
 
+/// Where compiled translations are installed (the app's, for the titles of the
+/// birthday calendar); `CONTACTS_LOCALEDIR` overrides it, as for the app.
+const LOCALEDIR: &str = match option_env!("CONTACTS_LOCALEDIR") {
+    Some(dir) => dir,
+    None => "/usr/share/locale",
+};
+
 fn main() -> std::process::ExitCode {
     let args = Args::parse();
     let default_level = match args.verbose {
@@ -50,6 +57,10 @@ fn main() -> std::process::ExitCode {
         )
         .with_writer(std::io::stderr)
         .init();
+    let localedir = std::env::var_os("CONTACTS_LOCALEDIR")
+        .filter(|dir| !dir.is_empty())
+        .map_or_else(|| PathBuf::from(LOCALEDIR), PathBuf::from);
+    contactsd::i18n::init(&localedir);
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

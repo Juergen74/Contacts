@@ -141,15 +141,15 @@ msgstr ""
 msgid "%B %-e"
 msgstr ""
 
-#: crates/contacts-app/src/card.rs:294 crates/contacts-app/src/edit_view.rs:770
+#: crates/contacts-app/src/card.rs:296 crates/contacts-app/src/edit_view.rs:770
 msgid "birthday"
 msgstr ""
 
-#: crates/contacts-app/src/card.rs:318
+#: crates/contacts-app/src/card.rs:320
 msgid "note"
 msgstr ""
 
-#: crates/contacts-app/src/card.rs:337
+#: crates/contacts-app/src/card.rs:339
 msgid "categories"
 msgstr ""
 
@@ -186,23 +186,24 @@ msgstr ""
 msgid "Send Email"
 msgstr ""
 
-#: crates/contacts-app/src/card_view.rs:156
+#: crates/contacts-app/src/card_view.rs:157
 msgid "Open in Browser"
 msgstr ""
 
-#: crates/contacts-app/src/card_view.rs:159
+#: crates/contacts-app/src/card_view.rs:160
 msgid "Show on Map"
 msgstr ""
 
-#: crates/contacts-app/src/card_view.rs:174
+#: crates/contacts-app/src/card_view.rs:175
+#: crates/contacts-app/src/prefs.rs:284
 msgid "Copy"
 msgstr ""
 
-#: crates/contacts-app/src/card_view.rs:193
+#: crates/contacts-app/src/card_view.rs:194
 msgid "No app found to open this link"
 msgstr ""
 
-#: crates/contacts-app/src/card_view.rs:202
+#: crates/contacts-app/src/card_view.rs:203
 msgid "Copied to clipboard"
 msgstr ""
 
@@ -677,6 +678,46 @@ msgstr ""
 msgid "Open Addresses In"
 msgstr ""
 
+#: crates/contacts-app/src/prefs.rs:129
+msgid "Birthdays in Calendar"
+msgstr ""
+
+#: crates/contacts-app/src/prefs.rs:131
+msgid ""
+"Shows birthdays and anniversaries in Linux Mint's Calendar. The calendar "
+"stays on this computer."
+msgstr ""
+
+#: crates/contacts-app/src/prefs.rs:134
+msgid "Show Birthdays in Calendar"
+msgstr ""
+
+#: crates/contacts-app/src/prefs.rs:138
+msgid "Add It in Calendar Once"
+msgstr ""
+
+#: crates/contacts-app/src/prefs.rs:140
+msgid ""
+"In Calendar, open Calendars, choose Add a New Calendar… and CalDAV, and copy "
+"these three values there."
+msgstr ""
+
+#: crates/contacts-app/src/prefs.rs:143
+msgid "Server URL"
+msgstr ""
+
+#: crates/contacts-app/src/prefs.rs:144
+msgid "Username"
+msgstr ""
+
+#: crates/contacts-app/src/prefs.rs:145
+msgid "Password"
+msgstr ""
+
+#: crates/contacts-app/src/prefs.rs:293
+msgid "Copied"
+msgstr ""
+
 #: crates/contacts-app/src/transfer.rs:13
 msgid "vCard 3.0 (Apple Contacts)"
 msgstr ""
@@ -1061,4 +1102,19 @@ msgstr ""
 
 #: crates/contacts-app/src/window.rs:2257
 msgid "me"
+msgstr ""
+
+#. Translators: the title of a birthday in the calendar; {name} is the contact.
+#: crates/contactsd/src/lib.rs:347
+msgid "{name}'s Birthday"
+msgstr ""
+
+#. Translators: the title of an anniversary in the calendar; {name} is the contact.
+#: crates/contactsd/src/lib.rs:349
+msgid "{name}'s Anniversary"
+msgstr ""
+
+#. Translators: the name of the birthday calendar in the calendar app.
+#: crates/contactsd/src/lib.rs:475
+msgid "Contacts Birthdays"
 msgstr ""

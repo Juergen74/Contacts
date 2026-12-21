@@ -76,6 +76,58 @@ fn percent_encode(text: &str) -> String {
     out
 }
 
+/// Port of the local birthday calendar when `config.toml` names none.
+pub const DEFAULT_BIRTHDAY_PORT: u16 = 52640;
+
+/// The local CalDAV calendar of birthdays and anniversaries (`[birthday_calendar]`).
+///
+/// `contactsd` serves it on `127.0.0.1` only, so nothing leaves the computer;
+/// the password keeps other users of the same computer out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct BirthdayCalendar {
+    /// Whether `contactsd` serves the calendar.
+    pub enabled: bool,
+    /// TCP port on `127.0.0.1`.
+    pub port: u16,
+    /// Password for HTTP Basic authentication; empty means the calendar is off.
+    pub password: String,
+}
+
+impl Default for BirthdayCalendar {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            port: DEFAULT_BIRTHDAY_PORT,
+            password: String::new(),
+        }
+    }
+}
+
+impl BirthdayCalendar {
+    /// The user name shown in Preferences (any user name is accepted).
+    pub const USER: &'static str = "contacts";
+
+    /// Whether the calendar is switched on and has a password.
+    pub fn active(&self) -> bool {
+        self.enabled && !self.password.is_empty()
+    }
+
+    /// A new random password (32 hex digits).
+    pub fn new_password() -> String {
+        uuid::Uuid::new_v4().simple().to_string()
+    }
+
+    /// The address to enter in the calendar app.
+    pub fn url(&self) -> String {
+        format!("http://127.0.0.1:{}/", self.port)
+    }
+
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// The settings in `config.toml`; every key is optional.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -91,6 +143,9 @@ pub struct Config {
     pub me_uid: Option<String>,
     /// The web map used for addresses.
     pub map_provider: MapProvider,
+    /// The local birthday calendar.
+    #[serde(skip_serializing_if = "BirthdayCalendar::is_default")]
+    pub birthday_calendar: BirthdayCalendar,
 }
 
 impl Default for Config {
@@ -101,6 +156,7 @@ impl Default for Config {
             display_order: DisplayOrder::default(),
             me_uid: None,
             map_provider: MapProvider::default(),
+            birthday_calendar: BirthdayCalendar::default(),
         }
     }
 }
@@ -147,6 +203,9 @@ impl Config {
         }
         config.default_country_code = code;
         config.me_uid = config.me_uid.filter(|uid| !uid.is_empty());
+        if config.birthday_calendar.port == 0 {
+            return Err("birthday_calendar.port must be 1 to 65535".to_owned());
+        }
         Ok(config)
     }
 
@@ -253,6 +312,7 @@ mod tests {
                 display_order: DisplayOrder::FamilyFirst,
                 me_uid: Some("abc".into()),
                 map_provider: MapProvider::Google,
+                birthday_calendar: BirthdayCalendar::default(),
             })
         );
         assert!(Config::from_toml("sort_order = \"random\"").is_err());
@@ -260,6 +320,23 @@ mod tests {
         assert!(Config::from_toml("map_provider = \"bing\"").is_err());
         assert!(Config::from_toml("default_country_code = \"4x\"").is_err());
         assert!(Config::from_toml("default_country_code = \"049\"").is_err());
+    }
+
+    #[test]
+    fn birthday_calendar() {
+        let config = Config::default();
+        assert!(!config.birthday_calendar.active());
+        assert!(!toml::to_string(&config).expect("toml").contains("birthday"));
+        let config =
+            Config::from_toml("[birthday_calendar]\nenabled = true\npassword = \"secret\"\n")
+                .expect("parse");
+        assert!(config.birthday_calendar.active());
+        assert_eq!(config.birthday_calendar.port, DEFAULT_BIRTHDAY_PORT);
+        assert_eq!(config.birthday_calendar.url(), "http://127.0.0.1:52640/");
+        let text = toml::to_string(&config).expect("toml");
+        assert_eq!(Config::from_toml(&text).expect("again"), config);
+        assert!(Config::from_toml("[birthday_calendar]\nport = 0\n").is_err());
+        assert!(Config::from_toml("[birthday_calendar]\nhost = \"0.0.0.0\"\n").is_err());
     }
 
     #[test]
