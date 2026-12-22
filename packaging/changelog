@@ -1,3 +1,12 @@
+contacts-linux (1.1.0) noble; urgency=medium
+
+  * Birthdays and anniversaries can be shown in Linux Mint's Calendar.
+  * Thunderbird can use the contacts as a read-only address book.
+  * Updating the package restarts a running contactsd, so new features work
+    without logging in again.
+
+ -- Juergen74 <j.mueller6@gmx.net>  Tue, 22 Dec 2026 20:00:00 +0100
+
 contacts-linux (1.0.0) noble; urgency=medium
 
   * First stable release.
