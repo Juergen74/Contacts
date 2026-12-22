@@ -555,7 +555,9 @@ fn report(feed: &Feed, resource: Resource, body: &str) -> Response {
                 .next()
                 .unwrap_or_default();
             let Some(uids) = book.changes_since(&token) else {
-                return Response::new(403).body(
+                // RFC 6578 leaves the status open. Thunderbird 140 starts over on
+                // 400 only and gives up on 403; newer ones take either.
+                return Response::new(400).body(
                     "application/xml; charset=utf-8",
                     "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<d:error xmlns:d=\"DAV:\"><d:valid-sync-token/></d:error>",
                 );
@@ -1182,9 +1184,13 @@ mod tests {
         Feed {
             password: "pw".into(),
             books: crate::carddav::books(
-                crate::carddav::contents(&contacts, &groups, "Contacts", |n| {
-                    format!("Contacts: {n}")
-                }),
+                crate::carddav::contents(
+                    &contacts,
+                    &groups,
+                    &contacts_core::Config::default(),
+                    "Contacts",
+                    |n| format!("Contacts: {n}"),
+                ),
                 &[],
                 5,
             ),
@@ -1413,7 +1419,13 @@ VERSION:4.0"
         };
         let changed = Feed {
             books: crate::carddav::books(
-                crate::carddav::contents(&[anna], &[], "Contacts", |n| n.to_owned()),
+                crate::carddav::contents(
+                    &[anna],
+                    &[],
+                    &contacts_core::Config::default(),
+                    "Contacts",
+                    |n| n.to_owned(),
+                ),
                 &feed.books,
                 5,
             ),
@@ -1434,9 +1446,9 @@ VERSION:4.0"
             "{text}"
         );
 
-        // A token from before a restart: Thunderbird fetches everything again.
+        // A token without a history: Thunderbird fetches everything again.
         let r = sync(&changed, "http://contacts.invalid/ns/sync/4-1");
-        assert_eq!(r.status(), 403);
+        assert_eq!(r.status(), 400);
         assert!(r.text().contains("valid-sync-token"));
 
         // GET of one card.

@@ -86,6 +86,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
         store_dir: paths.store,
         config_file: Some(paths.config_file),
         photo_cache: paths.photo_cache,
+        state_dir: paths.state_dir,
         app_bin: None,
     };
 

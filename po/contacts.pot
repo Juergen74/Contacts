@@ -21,7 +21,7 @@ msgstr ""
 #: crates/contacts-app/data/gtk/help-overlay.ui:12
 #: crates/contacts-app/src/transfer.rs:226
 #: crates/contacts-app/src/ui/window.blp:6
-#: crates/contacts-app/src/window.rs:2146 crates/contactsd/src/lib.rs:384
+#: crates/contacts-app/src/window.rs:2146 crates/contactsd/src/lib.rs:377
 msgid "Contacts"
 msgstr ""
 
@@ -1131,21 +1131,21 @@ msgid "me"
 msgstr ""
 
 #. Translators: the title of a birthday in the calendar; {name} is the contact.
-#: crates/contactsd/src/lib.rs:372
+#: crates/contactsd/src/lib.rs:360
 msgid "{name}'s Birthday"
 msgstr ""
 
 #. Translators: the title of an anniversary in the calendar; {name} is the contact.
-#: crates/contactsd/src/lib.rs:374
+#: crates/contactsd/src/lib.rs:362
 msgid "{name}'s Anniversary"
 msgstr ""
 
 #. Translators: the name of a list's address book in Thunderbird; {list} is the list.
-#: crates/contactsd/src/lib.rs:386
+#: crates/contactsd/src/lib.rs:379
 msgid "Contacts: {list}"
 msgstr ""
 
 #. Translators: the name of the birthday calendar in the calendar app.
-#: crates/contactsd/src/lib.rs:516
+#: crates/contactsd/src/lib.rs:541
 msgid "Contacts Birthdays"
 msgstr ""

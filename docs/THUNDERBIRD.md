@@ -70,5 +70,18 @@ password = "…"        # set by Preferences
 Paths on the server: `/` is the principal and address book home (Thunderbird finds
 it from the server URL, or from `/.well-known/carddav`), `/contacts/` holds every
 contact, `/list-<id>/` the members of one list, and `<book>/<uid>.vcf` is one contact.
-Each book answers `sync-collection` (RFC 6578): after a restart of `contactsd` the old
-sync token is refused and Thunderbird fetches the address book once more.
+Each book answers `sync-collection` (RFC 6578). The change history behind the sync
+tokens is kept in `~/.local/state/contacts/address-books.json` (contact IDs and
+checksums, no contact data except the names of lists), so syncing goes on normally
+after a restart.
+
+A contact without a saved name is sent with the name the Contacts window shows for it:
+the company, the e-mail address, the phone number or "No Name".
+
+## If Thunderbird stops updating
+
+Remove the address book in Thunderbird (right-click, **Delete**) and add it again as
+above. This deletes only Thunderbird's copy, not your contacts. It is needed once for
+an address book added with the first version of this feature, and if
+`address-books.json` was deleted: Thunderbird 140 can't start over by itself with a
+read-only address book.

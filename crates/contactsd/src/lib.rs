@@ -82,6 +82,8 @@ pub struct Settings {
     pub config_file: Option<PathBuf>,
     /// Folder for photos handed out by `LookupNumberDetailed`.
     pub photo_cache: PathBuf,
+    /// Folder for the address books' change history.
+    pub state_dir: PathBuf,
     /// Binary started by `ShowContact`; `None` means `$CONTACTS_APP_BIN`, else `contacts`.
     pub app_bin: Option<PathBuf>,
 }
@@ -265,7 +267,7 @@ impl Lookup {
             .settings
             .photo_cache
             .join(format!("{}.{ext}", file_stem_for(&contact.uid)));
-        match write_photo(&self.settings.photo_cache, &path, &photo.bytes) {
+        match write_private(&self.settings.photo_cache, &path, &photo.bytes) {
             Ok(()) => Some(path.to_string_lossy().into_owned()),
             Err(e) => {
                 warn!("cannot write photo {}: {e:#}", path.display());
@@ -276,7 +278,7 @@ impl Lookup {
 }
 
 /// Writes `bytes` to `path` (mode 600, dir 700) unless it already holds them.
-fn write_photo(dir: &Path, path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+fn write_private(dir: &Path, path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     if fs::read(path).is_ok_and(|old| old == bytes) {
         return Ok(());
     }
@@ -334,25 +336,11 @@ const CLOCKENSTEIN_PATH: &str = "/org/x/clockenstein/Calendar/Service";
 
 /// The local server (birthday calendar and address books): what it serves and
 /// the running server, if any.
+#[derive(Default)]
 struct BirthdayServer {
     feed: caldav::SharedFeed,
-    /// When the daemon started (Unix seconds): the epoch of the address books'
-    /// sync tokens.
-    epoch: u64,
     /// The running server: its settings and task.
     running: Mutex<Option<(BirthdayCalendar, tokio::task::AbortHandle)>>,
-}
-
-impl Default for BirthdayServer {
-    fn default() -> Self {
-        BirthdayServer {
-            feed: caldav::SharedFeed::default(),
-            epoch: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_secs()),
-            running: Mutex::default(),
-        }
-    }
 }
 
 impl Drop for BirthdayServer {
@@ -376,10 +364,15 @@ fn birthday_events(config: &Config, contacts: &[Contact]) -> Vec<birthdays::Even
 }
 
 /// The address books, named with the app's gettext domain.
-fn address_book_contents(contacts: &[Contact], groups: &[Group]) -> Vec<carddav::BookContent> {
+fn address_book_contents(
+    config: &Config,
+    contacts: &[Contact],
+    groups: &[Group],
+) -> Vec<carddav::BookContent> {
     carddav::contents(
         contacts,
         groups,
+        config,
         // Translators: the name of the address book in Thunderbird.
         &i18n::tr("Contacts"),
         // Translators: the name of a list's address book in Thunderbird; {list} is the list.
@@ -502,6 +495,38 @@ impl Daemon {
             .map(|(c, _)| std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, c.port)))
     }
 
+    /// The address books for `contents`, continuing the history of `current` or,
+    /// after a start, the saved one. Saved before anyone sees the new tokens, so
+    /// a token is never handed out twice for different contents.
+    fn update_books(
+        &self,
+        contents: Vec<carddav::BookContent>,
+        current: &[carddav::Book],
+    ) -> Vec<carddav::Book> {
+        let dir = &self.settings.state_dir;
+        let file = dir.join("address-books.json");
+        let saved;
+        let old = if current.is_empty() {
+            saved = carddav::load(&file).unwrap_or_default();
+            &saved
+        } else {
+            current
+        };
+        let epoch = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| u64::try_from(d.as_micros()).unwrap_or(0));
+        let books = carddav::books(contents, old, epoch);
+        let written = carddav::save(&books)
+            .map_err(anyhow::Error::from)
+            .and_then(|json| write_private(dir, &file, &json));
+        if let Err(e) = written {
+            warn!("cannot save {}: {e:#}", file.display());
+            // An outdated history would answer tokens wrongly after a restart.
+            let _ = fs::remove_file(&file);
+        }
+        books
+    }
+
     /// Brings the local server in line with the config and contacts: starts or
     /// stops it and updates the birthday calendar and the address books it
     /// serves. After a change of the events, asks Clockenstein (if it runs) to
@@ -527,7 +552,7 @@ impl Daemon {
             caldav::Feed::default()
         };
         let book_contents = if config.address_book_active() {
-            address_book_contents(contacts, groups)
+            address_book_contents(config, contacts, groups)
         } else {
             Vec::new()
         };
@@ -537,7 +562,9 @@ impl Daemon {
                 .feed
                 .write()
                 .unwrap_or_else(|e| e.into_inner());
-            feed.books = carddav::books(book_contents, &current.books, self.calendar.epoch);
+            if !book_contents.is_empty() {
+                feed.books = self.update_books(book_contents, &current.books);
+            }
             let changed = current.events != feed.events
                 || current.name != feed.name
                 || current.calendar != feed.calendar;
@@ -898,7 +925,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let cache = dir.path().join("cache/photos");
         let path = cache.join("a.jpg");
-        write_photo(&cache, &path, b"one").expect("write");
+        write_private(&cache, &path, b"one").expect("write");
         assert_eq!(fs::read(&path).expect("read"), b"one");
         let mode = |p: &Path| fs::metadata(p).expect("meta").permissions().mode() & 0o777;
         assert_eq!(mode(&path), 0o600);
@@ -908,13 +935,13 @@ mod tests {
             .modified()
             .expect("mtime");
         std::thread::sleep(Duration::from_millis(20));
-        write_photo(&cache, &path, b"one").expect("write");
+        write_private(&cache, &path, b"one").expect("write");
         let after = fs::metadata(&path)
             .expect("meta")
             .modified()
             .expect("mtime");
         assert_eq!(before, after);
-        write_photo(&cache, &path, b"two").expect("write");
+        write_private(&cache, &path, b"two").expect("write");
         assert_eq!(fs::read(&path).expect("read"), b"two");
     }
 }
