@@ -104,6 +104,7 @@ Description: address book for the Linux desktop, modelled on Apple Contacts
   * edit contacts with custom labels, photos and birthdays without a year
   * buttons to call, write an email, open a homepage or show an address on
     a map (OpenStreetMap or Google Maps)
+  * birthdays in Linux Mint's Calendar, address book in Thunderbird
   * lists, My Card, multi-selection, undoable deletes, keyboard shortcuts
   * English and German
  .

@@ -81,7 +81,6 @@ the company, the e-mail address, the phone number or "No Name".
 ## If Thunderbird stops updating
 
 Remove the address book in Thunderbird (right-click, **Delete**) and add it again as
-above. This deletes only Thunderbird's copy, not your contacts. It is needed once for
-an address book added with the first version of this feature, and if
+above. This deletes only Thunderbird's copy, not your contacts. It is needed if
 `address-books.json` was deleted: Thunderbird 140 can't start over by itself with a
 read-only address book.
