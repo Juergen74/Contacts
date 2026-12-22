@@ -10,13 +10,18 @@
 //! - `<book>/<uid>.vcf` is one contact as a vCard 4.0.
 //!
 //! Every book answers `sync-collection` (RFC 6578), so a mail app fetches only
-//! what changed since its last sync. Sync tokens name the daemon's start
-//! (`epoch`) and a counter; a token from before a restart is refused with
-//! `valid-sync-token`, and the app fetches the whole book again.
+//! what changed since its last sync. Sync tokens name the start of the book's
+//! history (`epoch`) and a counter. The history is kept on disk ([`save`],
+//! [`load`]), so tokens stay good when the daemon or the computer restarts. That
+//! matters: Thunderbird 140 can't recover well from a refused token on a
+//! read-only book. A token that can't be answered is refused with 400 and
+//! `valid-sync-token`, and the app compares the whole book again.
 
 use std::collections::{BTreeSet, HashMap};
+use std::path::Path;
 
-use contacts_core::{export_contacts, Contact, Group, Version};
+use contacts_core::{export_contacts, Config, Contact, Group, Version};
+use serde::{Deserialize, Serialize};
 
 /// Path segment of the book with every contact.
 pub const ALL_CONTACTS: &str = "contacts";
@@ -28,20 +33,29 @@ const MAX_CHANGES: usize = 10_000;
 const TOKEN_PREFIX: &str = "http://contacts.invalid/ns/sync/";
 
 /// One contact as served.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Card {
     /// The contact's UID.
     pub uid: String,
-    /// The vCard 4.0 text.
+    /// The vCard 4.0 text; not part of the saved history.
+    #[serde(skip)]
     pub vcard: String,
     /// Its ETag (a hash of `vcard`, quoted).
     pub etag: String,
 }
 
 impl Card {
-    /// The card of `contact`.
-    pub fn of(contact: &Contact) -> Card {
-        let vcard = export_contacts([contact], Version::V4);
+    /// The card of `contact`. A contact without a formatted name (`FN`) gets the
+    /// name the Contacts window shows (name parts, company, e-mail, number):
+    /// vCard 4.0 requires `FN`, and Thunderbird shows a blank entry without it.
+    pub fn of(contact: &Contact, config: &Config) -> Card {
+        let vcard = if contact.formatted_name.trim().is_empty() {
+            let mut named = contact.clone();
+            named.formatted_name = contact.display_name(config);
+            export_contacts([&named], Version::V4)
+        } else {
+            export_contacts([contact], Version::V4)
+        };
         let etag = format!("\"{:016x}\"", fnv(vcard.as_bytes(), FNV_START));
         Card {
             uid: contact.uid.clone(),
@@ -63,7 +77,7 @@ pub struct BookContent {
 }
 
 /// One address book with its change history.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Book {
     /// The path segment (`contacts`, `list-…`).
     pub id: String,
@@ -71,7 +85,7 @@ pub struct Book {
     pub name: String,
     /// The cards, sorted by UID.
     pub cards: Vec<Card>,
-    /// When the history started (the daemon's start, seconds).
+    /// When the history started; never reused, so old tokens can't match.
     epoch: u64,
     /// The current revision: bumped by every change.
     revision: u64,
@@ -195,10 +209,11 @@ impl Book {
 pub fn contents(
     contacts: &[Contact],
     groups: &[Group],
+    config: &Config,
     all_name: &str,
     list_name: impl Fn(&str) -> String,
 ) -> Vec<BookContent> {
-    let mut cards: Vec<Card> = contacts.iter().map(Card::of).collect();
+    let mut cards: Vec<Card> = contacts.iter().map(|c| Card::of(c, config)).collect();
     cards.sort_by(|a, b| a.uid.cmp(&b.uid));
     cards.dedup_by(|a, b| a.uid == b.uid);
     let by_uid: HashMap<&str, &Card> = cards.iter().map(|c| (c.uid.as_str(), c)).collect();
@@ -243,6 +258,18 @@ pub fn books(contents: Vec<BookContent>, old: &[Book], epoch: u64) -> Vec<Book> 
             Book::new(content, previous, epoch)
         })
         .collect()
+}
+
+/// Reads the books' histories saved by [`save`]. `None` if there are none or
+/// they can't be read; new histories start then.
+pub fn load(file: &Path) -> Option<Vec<Book>> {
+    serde_json::from_slice(&std::fs::read(file).ok()?).ok()
+}
+
+/// The histories of `books` for [`load`]: UIDs and ETags, no contact data but
+/// the names of the lists.
+pub fn save(books: &[Book]) -> serde_json::Result<Vec<u8>> {
+    serde_json::to_vec(books)
 }
 
 /// The path segment of a list's book: the list's UID, with every character but
@@ -308,7 +335,9 @@ mod tests {
             group("urn:uuid:2", "work", &["a"]),
             group("g1", "Family", &["b", "a", "gone"]),
         ];
-        let books = contents(&contacts, &groups, "Contacts", |n| format!("Contacts: {n}"));
+        let books = contents(&contacts, &groups, &Config::default(), "Contacts", |n| {
+            format!("Contacts: {n}")
+        });
         let ids: Vec<&str> = books.iter().map(|b| b.id.as_str()).collect();
         assert_eq!(ids, ["contacts", "list-g1", "list-urn_uuid_2"]);
         assert_eq!(books[1].name, "Contacts: Family");
@@ -327,7 +356,9 @@ mod tests {
         ];
         let make = |contacts: &[Contact], old: &[Book]| {
             books(
-                contents(contacts, &[], "Contacts", |n| n.to_owned()),
+                contents(contacts, &[], &Config::default(), "Contacts", |n| {
+                    n.to_owned()
+                }),
                 old,
                 7,
             )
@@ -375,13 +406,67 @@ mod tests {
     }
 
     #[test]
+    fn history_survives_a_restart() {
+        let make = |contacts: &[Contact], old: &[Book], epoch| {
+            let c = contents(contacts, &[], &Config::default(), "Contacts", |n| {
+                n.to_owned()
+            });
+            books(c, old, epoch)
+        };
+        let anna = contact("a", "Anna", "anna@example.org");
+        let bob = contact("b", "Bob", "bob@example.org");
+        let before = make(&[anna.clone(), bob], &[], 7);
+        let token = before[0].sync_token();
+        let dir = tempfile::tempdir().expect("dir");
+        let file = dir.path().join("books.json");
+        assert!(load(&file).is_none());
+        let json = save(&before).expect("json");
+        assert!(!String::from_utf8_lossy(&json).contains("example.org"));
+        std::fs::write(&file, json).expect("write");
+
+        // Nothing changed while the daemon was off: the token stays the same.
+        let saved = load(&file).expect("saved");
+        let same = make(&[anna, contact("b", "Bob", "bob@example.org")], &saved, 8);
+        assert_eq!(same[0].sync_token(), token);
+        // Anna went and Bob changed meanwhile.
+        let after = make(&[contact("b", "Bob", "new@example.org")], &saved, 8);
+        assert_eq!(
+            after[0].changes_since(&token),
+            Some(vec!["a".to_owned(), "b".to_owned()])
+        );
+        std::fs::write(&file, "garbage").expect("write");
+        assert!(load(&file).is_none());
+    }
+
+    #[test]
+    fn every_card_has_a_name() {
+        let mut c = Contact {
+            uid: "x".into(),
+            ..Contact::default()
+        };
+        let vcard = |c: &Contact| Card::of(c, &Config::default()).vcard;
+        assert!(vcard(&c).contains("FN:No Name\r\n"));
+        c.organization = "Firma GmbH".into();
+        assert!(vcard(&c).contains("FN:Firma GmbH\r\n"));
+        c.name.given = "Anna".into();
+        c.name.family = "Muster".into();
+        assert!(vcard(&c).contains("FN:Anna Muster\r\n"));
+        c.formatted_name = "Dr. Anna".into();
+        assert!(vcard(&c).contains("FN:Dr. Anna\r\n"));
+    }
+
+    #[test]
     fn old_history_is_dropped() {
         let mut old: Vec<Book> = Vec::new();
         let mut contacts = vec![contact("a", "Anna", "a0@example.org")];
         let mut first_token = String::new();
         for i in 0..(MAX_CHANGES + 5) {
             contacts[0].emails[0].value = format!("a{i}@example.org");
-            old = books(contents(&contacts, &[], "C", |n| n.to_owned()), &old, 1);
+            old = books(
+                contents(&contacts, &[], &Config::default(), "C", |n| n.to_owned()),
+                &old,
+                1,
+            );
             if i == 0 {
                 first_token = old[0].sync_token();
             }

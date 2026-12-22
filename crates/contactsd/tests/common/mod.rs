@@ -68,6 +68,7 @@ impl TestEnv {
             store_dir: self.store(),
             config_file: Some(self.dir.path().join("config/config.toml")),
             photo_cache: self.dir.path().join("cache/photos"),
+            state_dir: self.dir.path().join("state"),
             app_bin: None,
         }
     }

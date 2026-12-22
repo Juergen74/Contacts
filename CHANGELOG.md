@@ -13,6 +13,11 @@ All notable changes to Contacts. Versions follow [Semantic Versioning](https://s
   Thunderbird. The same local server offers them as read-only CardDAV address
   books (all contacts, and one per list), with sync tokens so Thunderbird fetches
   only what changed. See [docs/THUNDERBIRD.md](docs/THUNDERBIRD.md).
+- Thunderbird keeps syncing after `contactsd` or the computer restarts. (An address
+  book added before this fix must be removed and added again once.)
+- Contacts without a saved name no longer show up as a blank entry in Thunderbird.
+- Updating the package restarts a running `contactsd`, so new features work without
+  logging in again.
 
 ## 1.0.0 (21 December 2026)
 

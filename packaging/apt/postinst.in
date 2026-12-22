@@ -2,6 +2,10 @@
 # Adds the Contacts APT repository to apt's sources, so new versions come through the
 # Update Manager. Written only when the file is missing: a user who turned the
 # repository off in Software Sources (which comments the line out) keeps it off.
+#
+# On an update it also restarts contactsd for logged-in users where it runs or is
+# switched on. Otherwise the old version keeps running until the next login and
+# doesn't know new settings, such as the birthday calendar.
 set -e
 
 if [ "$1" = configure ] && [ ! -e "@SOURCE_LIST@" ] && [ -d "$(dirname "@SOURCE_LIST@")" ]; then
@@ -11,4 +15,10 @@ if [ "$1" = configure ] && [ ! -e "@SOURCE_LIST@" ] && [ -d "$(dirname "@SOURCE_
 @APT_LINE@
 LIST
     chmod 644 "@SOURCE_LIST@"
+fi
+
+if [ "$1" = configure ] && [ -n "$2" ] && [ -d /run/systemd/system ] \
+    && command -v deb-systemd-invoke > /dev/null; then
+    deb-systemd-invoke --user daemon-reload || true
+    deb-systemd-invoke --user restart contactsd.service || true
 fi

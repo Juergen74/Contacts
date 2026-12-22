@@ -141,6 +141,35 @@ async fn serves_and_follows_the_contacts() {
     })
     .await;
 
+    // A restart of the service, with a contact deleted while it was off: the old
+    // token still works and tells only what changed.
+    let before = ask(port, "PROPFIND", "/contacts/", "0", TOKEN.into())
+        .await
+        .expect("listening");
+    let token = sync_token(&before);
+    drop(_watcher);
+    drop(daemon);
+    drop(server);
+    wait_for("the old service to stop", || async move {
+        ask(port, "OPTIONS", "/", "0", String::new())
+            .await
+            .is_none()
+    })
+    .await;
+    std::fs::remove_file(env.store().join("a.vcf")).expect("remove");
+    let (server, _client) = p2p_pair().await;
+    let daemon = serve(&server, env.settings()).await.expect("serve again");
+    let _watcher = daemon.watch().expect("watch");
+    let answer = ask(port, "REPORT", "/contacts/", "1", sync_body(&token))
+        .await
+        .expect("listening");
+    assert!(answer.starts_with("HTTP/1.1 207"), "{answer}");
+    assert!(
+        answer.contains("anna.vcf</d:href><d:status>HTTP/1.1 404"),
+        "{answer}"
+    );
+    assert!(!answer.contains("bob@example.org"), "{answer}");
+
     // Switched off: the port closes, since the calendar is off too.
     let off = Config {
         address_book: AddressBook { enabled: false },

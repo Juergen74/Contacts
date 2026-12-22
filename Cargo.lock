@@ -333,6 +333,8 @@ dependencies = [
  "futures-util",
  "gettext",
  "notify-debouncer-full",
+ "serde",
+ "serde_json",
  "sha2",
  "tempfile",
  "tokio",

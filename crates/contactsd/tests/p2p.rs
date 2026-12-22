@@ -463,6 +463,7 @@ async fn missing_store_is_created() {
         store_dir: dir.path().join("new/contacts"),
         config_file: None,
         photo_cache: dir.path().join("photos"),
+        state_dir: dir.path().join("state"),
         app_bin: None,
     };
     let (server, client) = p2p_pair().await;
